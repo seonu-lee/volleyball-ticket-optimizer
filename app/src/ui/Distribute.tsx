@@ -179,12 +179,14 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
   const [front, setFront] = useState(req.front_requested);
   const [res, setRes] = useState<RecommendResult | null>(null);
   const [pick, setPick] = useState(0);
+  const [nearOn, setNearOn] = useState(nearPref.get(req.id) ?? false);
   const groups = parseGroups(groupsText);
   const total = groups.reduce((a, b) => a + b, 0);
 
   const run = () => {
     const blocks = blocksOf(venue, data);
-    const r = recommend(venue, blocks, { groups, condition: cond, front }, pendingGroups(data, req.id));
+    const near = partial && nearOn ? allocated.map((t) => ({ section: t.section, row: t.row_no, start: t.seat_no, end: t.seat_no })) : undefined;
+    const r = recommend(venue, blocks, { groups, condition: cond, front, near }, pendingGroups(data, req.id));
     setRes(r);
     setPick(0);
     c.repo.logRecommendation({
@@ -256,7 +258,8 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
           <label className="small mute">실제 방문 인원 (일행이 나뉘면 4+2처럼 입력)</label>
           <input inputMode="numeric" value={groupsText} onChange={(e) => { setGroupsText(e.target.value); setRes(null); }} placeholder="예: 4+2" />
           <div className="row small mute">
-            합계 {total}명{total !== req.cheer_requested ? <span className="err"> (명단 {req.cheer_requested}명과 다름)</span> : null}
+            합계 {total}명{partial ? ` (이미 받은 ${allocated.length}석 포함 ${total + allocated.length}명)` : ''}
+            {(partial ? total + allocated.length : total) !== req.cheer_requested ? <span className="err"> (명단 {req.cheer_requested}명과 다름)</span> : null}
           </div>
           <div className="seg" role="group" aria-label="연석 조건">
             {COND.map((x) => (
@@ -267,6 +270,12 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
             <input type="checkbox" checked={front} onChange={(e) => { setFront(e.target.checked); setRes(null); }} style={{ width: 22, minHeight: 22, flex: 'none' }} />
             <span>앞자리 요청</span>
           </label>
+          {partial && (
+            <div className="seg" role="group" aria-label="추가 인원 좌석 위치">
+              <button aria-pressed={!nearOn} onClick={() => { setNearOn(false); setRes(null); }}>아무 데나</button>
+              <button aria-pressed={nearOn} onClick={() => { setNearOn(true); setRes(null); }}>기존 좌석 옆으로</button>
+            </div>
+          )}
           <button className="primary big" disabled={!groups.length} onClick={run}>연석 추천</button>
           <div className="row">
             {req.status === 'EXPECTED' && (
@@ -335,20 +344,31 @@ function Result({ c, res, pick, setPick, confirm }: { c: Ctx; res: RecommendResu
 export { peopleOf };
 
 /** 배부 완료 후 같은 일행이 더 온 경우: 실제 구성에 추가하고 도착 상태로 돌려 남은 인원만 추천 */
+/** 추가 방문 인원을 기존 좌석 옆으로 붙일지 (요청별, 이 화면을 쓰는 동안만 기억) */
+const nearPref = new Map<string, boolean>();
+
 function MoreForm({ c, req }: { c: Ctx; req: MatchRequest }) {
   const [open, setOpen] = useState(false);
   const [t, setT] = useState('');
+  const [near, setNear] = useState(false);
   const g = parseGroups(t);
   if (!open) return <button className="big" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>+ 같은 일행 추가 방문</button>;
   return (
     <div className="list" style={{ marginTop: 8 }}>
       <input inputMode="numeric" placeholder="추가로 온 인원 예: 2" value={t} onChange={(e) => setT(e.target.value)} />
+      <div className="seg" role="group" aria-label="추가 인원 좌석 위치">
+        <button aria-pressed={!near} onClick={() => setNear(false)}>아무 데나</button>
+        <button aria-pressed={near} onClick={() => setNear(true)}>기존 좌석 옆으로</button>
+      </div>
       <div className="row">
         <button onClick={() => setOpen(false)}>닫기</button>
         <button
           className="primary"
           disabled={!g.length}
-          onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'ARRIVED', actual_groups: [...(req.actual_groups ?? []), ...g] }), `${g.join('+')}명을 추가했습니다. 연석 추천을 눌러 좌석을 배정하세요`)}
+          onClick={() => {
+            nearPref.set(req.id, near);
+            c.run(() => c.repo.updateRequest(req.id, { status: 'ARRIVED', actual_groups: [...(req.actual_groups ?? []), ...g] }), `${g.join('+')}명을 추가했습니다. 연석 추천을 눌러 좌석을 배정하세요`);
+          }}
         >
           추가
         </button>

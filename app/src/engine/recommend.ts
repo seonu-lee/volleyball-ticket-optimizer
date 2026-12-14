@@ -13,7 +13,16 @@ export interface PartyRequest {
   condition: Condition;
   front?: boolean; // 앞자리 요청
   frontMaxRow?: number; // 앞자리로 볼 최대 열 (기본 3)
+  near?: Span[]; // 같은 일행 추가 방문: 이미 받은 좌석 옆으로 붙이고 싶을 때 (DL-038)
 }
+
+type Span = { section: string; row: number; start: number; end: number };
+/** 이미 받은 좌석과의 최소 거리 (0 = 바로 옆) */
+const nearDist = (venue: Venue, ps: Span[], near: Span[]) => {
+  let d = Infinity;
+  for (const p of ps) for (const q of near) d = Math.min(d, spanDistance(venue, p, q));
+  return d;
+};
 
 export interface Piece {
   unit: number; // 몇 번째 연석 단위인지
@@ -44,6 +53,7 @@ export interface Candidate {
   pick?: 'front' | 'center'; // 앞자리 요청 때 어떤 기준으로 뽑힌 후보인지
   waste: number; // 고른 블록에서 남는 자투리 합
   fragmentation: number; // 남는 블록 길이 제곱합 (클수록 큰 블록이 남음)
+  near?: number; // 이미 받은 좌석과의 거리 (near 요청 때만)
   reasons: string[];
 }
 
@@ -108,6 +118,12 @@ function placementsFor(blocks: Block[], n: number, req: PartyRequest, useFront: 
     opts.sort((x, y) => f(x) - f(y) || c(x) - c(y));
     return opts;
   }
+  if (req.near?.length && venue) {
+    // 이미 받은 좌석과 가까운 자리를 먼저 본다
+    const d = (o: Option) => nearDist(venue, [{ section: o.block.section, row: o.block.row, start: o.from, end: o.to }], req.near!);
+    opts.sort((x, y) => d(x) - d(y));
+    return opts;
+  }
   // 가지치기용 1차 정렬: 딱 맞는 블록, 앞쪽 열
   opts.sort((x, y) => x.block.len - n - (y.block.len - n) || x.block.row - y.block.row);
   return opts;
@@ -159,6 +175,7 @@ function evaluate(
 function compare(req: PartyRequest) {
   return (a: Candidate, b: Candidate) =>
     a.blockCount - b.blockCount ||
+    (req.near?.length ? (a.near ?? 0) - (b.near ?? 0) : 0) ||
     b.pending.people - a.pending.people ||
     (req.condition === 'B' ? a.proximity - b.proximity : 0) ||
     (req.front ? a.frontRow - b.frontRow : 0) ||
@@ -318,6 +335,8 @@ function describe(c: Candidate, req: PartyRequest): string[] {
     r.unshift(`${head ? head + ': ' : ''}${rows}, 중앙 쪽 끝에서 ${Math.round(c.center)}칸`);
   }
   if (c.waste === 0 && c.contiguous) r.push('블록 크기와 인원이 일치해 남는 좌석 없음');
+  if (req.near?.length && c.near !== undefined)
+    r.unshift(c.near === 0 ? '기존 좌석 바로 옆' : c.near <= 2 ? '기존 좌석 바로 앞뒤' : `기존 좌석과 거리 점수 ${c.near}`);
   return r;
 }
 
@@ -333,6 +352,7 @@ export function recommend(
   const available = sum(blocks.map((b) => b.len));
   const finish = (cands: Candidate[]) => {
     const seen = new Set<string>();
+    if (req.near?.length) for (const c of cands) c.near = nearDist(venue, c.pieces, req.near);
     return cands
       .sort(compare(req))
       .filter((c) => {

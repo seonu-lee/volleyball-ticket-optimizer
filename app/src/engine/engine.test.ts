@@ -167,3 +167,16 @@ describe('미도착 수요 패킹', () => {
 });
 
 export type { SeatRef };
+
+describe('같은 일행 추가 방문: 기존 좌석 옆으로', () => {
+  const b = blocksOf('C1 5열 5-10\nS01 5열 1');
+  it('옵션이 없으면 남는 좌석이 적은 자리를 고른다', () => {
+    const r = recommend(V, b, { groups: [1], condition: 'A' }, []);
+    expect(r.candidates[0].pieces[0]).toMatchObject({ section: 'S01', row: 5, start: 1 });
+  });
+  it('옆으로를 고르면 이미 받은 좌석 바로 옆을 고른다', () => {
+    const r = recommend(V, b, { groups: [1], condition: 'A', near: [{ section: 'C1', row: 5, start: 1, end: 4 }] }, []);
+    expect(r.candidates[0].pieces[0]).toMatchObject({ section: 'C1', row: 5, start: 5, end: 5 });
+    expect(r.candidates[0].reasons[0]).toBe('기존 좌석 바로 옆');
+  });
+});
