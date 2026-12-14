@@ -80,7 +80,7 @@ export class SupabaseRepo implements Repo {
   async addTickets(matchId: string, seats: SeatRef[], source: 'INITIAL' | 'EXTRA', extraIssueId: string | null = null) {
     const rows = seats.map((s) => ({ match_id: matchId, section: s.section, row_no: s.row, seat_no: s.num, source, extra_issue_id: extraIssueId }));
     const r = await this.sb.from('tickets').insert(rows);
-    if (r.error) throw new Error(r.error.code === '23505' ? '이미 등록된 좌석이 있음' : r.error.message);
+    if (r.error) throw new Error(r.error.code === '23505' ? '이미 등록된 좌석이 있습니다' : r.error.message);
     await this.audit(matchId, 'ticket', '-', 'add', { count: seats.length, source });
   }
   async setTicketStatus(matchId: string, ids: string[], status: TicketStatus) {

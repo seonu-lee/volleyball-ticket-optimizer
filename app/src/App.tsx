@@ -67,7 +67,7 @@ function Main({ repo }: { repo: Repo }) {
       await refresh();
       if (ok) toast(ok);
     } catch (e) {
-      toast(e instanceof Error ? e.message : '오류가 났어');
+      toast(e instanceof Error ? e.message : '오류가 발생했습니다');
       await refresh();
     }
   }, [refresh, toast]);
@@ -78,14 +78,14 @@ function Main({ repo }: { repo: Repo }) {
       await repo.addTickets(m.id, parseSeatText(SAMPLE_SEATS, venue).seats, 'INITIAL');
       await repo.addRequests(m.id, SAMPLE_ROSTER);
       setMatchId(m.id);
-    }, '가상 경기를 만들었어 (가상 명단, 실제 아님)');
+    }, '가상 경기를 만들었습니다 (가상 명단)');
 
   if (!data) {
     return (
       <div className="app">
         <div className="card list" style={{ marginTop: 24 }}>
           <h1>배구 응원석 티켓 배부</h1>
-          <p className="mute">경기를 만들고, 좌석과 명단을 등록한 뒤 배부를 시작해.</p>
+          <p className="mute">경기를 만들고 좌석과 명단을 등록한 뒤 배부를 시작하세요.</p>
           <NewMatchForm onCreate={async (d, o) => { const m = await repo.createMatch(d, o); setMatchId(m.id); }} />
           <button className="big" onClick={newSample}>가상 데이터로 체험하기</button>
         </div>

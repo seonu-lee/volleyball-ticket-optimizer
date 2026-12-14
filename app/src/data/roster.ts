@@ -12,14 +12,14 @@ const pick = (header: string[], keys: string[]) => header.findIndex((h) => keys.
 export function rowsToRequests(table: (string | number | null | undefined)[][]): RosterParse {
   const errors: string[] = [];
   const hi = table.findIndex((r) => r.some((c) => /이름|성명/.test(String(c ?? ''))));
-  if (hi < 0) return { rows: [], errors: ['머리글에 "이름" 또는 "성명" 열이 없음'] };
+  if (hi < 0) return { rows: [], errors: ['머리글에 "이름" 또는 "성명" 열이 없습니다'] };
   const header = table[hi].map((c) => String(c ?? ''));
   const iName = pick(header, ['이름', '성명']);
   const iRole = pick(header, ['직책', '구분']);
   const iCheer = pick(header, ['응원석']);
   const iFam = pick(header, ['가족석']);
   const iNote = pick(header, ['비고', '메모']);
-  if (iCheer < 0) errors.push('"응원석" 열이 없음');
+  if (iCheer < 0) errors.push('"응원석" 열이 없습니다');
   const rows: NewRequest[] = [];
   table.slice(hi + 1).forEach((r, k) => {
     const name = String(r[iName] ?? '').trim();

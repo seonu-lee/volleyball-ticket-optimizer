@@ -287,20 +287,20 @@ function describe(c: Candidate, req: PartyRequest): string[] {
     const where = ps
       .map((p) => `${p.section} ${p.row}열 ${p.start === p.end ? p.start : `${p.start}-${p.end}`}번`)
       .join(' + ');
-    r.push(ps.length === 1 ? `${n}명 → ${where}` : `${n}명 → ${ps.length}곳으로 나뉨 (${ps.map((p) => p.size).join('+')}): ${where}`);
+    r.push(ps.length === 1 ? `${n}명 → ${where}` : `${n}명 → ${ps.length}곳 분할 (${ps.map((p) => p.size).join('+')}): ${where}`);
   });
   const pf = c.pending;
   if (pf.totalGroups > 0) {
     r.push(
       pf.groups === pf.totalGroups
-        ? `아직 안 온 ${pf.totalGroups}팀(${pf.totalPeople}명) 모두 계속 연석 가능`
-        : `아직 안 온 ${pf.totalGroups}팀 중 ${pf.groups}팀(${pf.people}/${pf.totalPeople}명)이 연석 가능`,
+        ? `미도착 ${pf.totalGroups}팀(${pf.totalPeople}명) 모두 연석 가능 유지`
+        : `미도착 ${pf.totalGroups}팀 중 ${pf.groups}팀(${pf.people}/${pf.totalPeople}명) 연석 가능`,
     );
   }
   if (req.condition === 'B' && c.unitSizes.length > 1) {
-    r.push(c.proximity <= 2 ? '일행끼리 바로 옆 또는 앞뒤' : `일행 사이 거리 점수 ${c.proximity}`);
+    r.push(c.proximity <= 2 ? '일행 간 바로 옆 또는 앞뒤 배치' : `일행 간 거리 점수 ${c.proximity}`);
   }
-  if (c.waste === 0 && c.contiguous) r.push('블록에 딱 맞게 앉혀서 자투리 없음');
+  if (c.waste === 0 && c.contiguous) r.push('블록 크기와 인원이 일치해 남는 좌석 없음');
   return r;
 }
 
@@ -335,9 +335,9 @@ export function recommend(
     let acc = 0;
     for (const n of [...units].sort((a, b) => b - a)) if (acc + n <= available) (fit.push(n), (acc += n));
     const largest = Math.max(...units);
-    const options: ExtraOption[] = [{ label: `부족한 ${short}장만 요청 (받은 좌석은 기존 자리와 떨어질 수 있음)`, qty: short, blocks: [short] }];
+    const options: ExtraOption[] = [{ label: `부족분 ${short}장만 요청 (기존 좌석과 떨어질 수 있음)`, qty: short, blocks: [short] }];
     if (largest > short)
-      options.push({ label: `${largest}명 일행 전체를 ${largest}연석으로 요청 (기존 좌석은 다른 일행에게)`, qty: largest, blocks: [largest] });
+      options.push({ label: `${largest}명 일행 전체를 ${largest}연석으로 요청 (기존 좌석은 다른 일행 배정)`, qty: largest, blocks: [largest] });
     const partial = fit.length ? recommend(venue, blocks, { ...req, groups: fit, condition: req.condition === 'C' ? 'A' : req.condition }, pending, top) : null;
     return {
       status: 'SHORTAGE',
@@ -346,7 +346,7 @@ export function recommend(
         cause: 'DEMAND',
         need: short,
         options,
-        note: `배부 가능 ${available}석 < 필요 ${need}석. 수요 초과로 ${short}장이 부족함`,
+        note: `배부 가능 ${available}석 < 필요 ${need}석 (수요 초과, ${short}장 부족)`,
       },
     };
   }
@@ -357,7 +357,7 @@ export function recommend(
   if (!cands.length) cands = searchContiguous(venue, blocks, units, req, pending, false);
   if (cands.length) {
     const out = finish(cands);
-    if (req.front && out.length && out[0].frontRow > (req.frontMaxRow ?? 3)) out[0].reasons.push('앞쪽 열에는 연석이 없어서 다른 열로 추천');
+    if (req.front && out.length && out[0].frontRow > (req.frontMaxRow ?? 3)) out[0].reasons.push('앞쪽 열에 연석이 없어 다른 열로 추천');
     return { status: 'OK', candidates: out };
   }
 
@@ -370,8 +370,8 @@ export function recommend(
     shortage: {
       cause: 'FRAGMENTATION',
       need: 0,
-      options: [{ label: `나누지 않으려면 ${biggest}연석 블록을 추가 요청 (지금 빈자리는 다른 일행에게)`, qty: biggest, blocks: [biggest] }],
-      note: `빈자리는 ${available}석으로 충분하지만 ${biggest}명이 붙어 앉을 블록이 없음 (파편화)`,
+      options: [{ label: `분할 없이 앉히려면 ${biggest}연석 블록 추가 요청 (현재 빈 좌석은 다른 일행 배정)`, qty: biggest, blocks: [biggest] }],
+      note: `배부 가능 좌석은 ${available}석으로 충분하나 ${biggest}명 연석 블록 없음 (파편화)`,
     },
   };
 }

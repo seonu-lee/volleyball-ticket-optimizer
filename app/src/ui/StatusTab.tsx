@@ -62,7 +62,7 @@ export function StatusTab(c: Ctx) {
             <div key={k} className={alert ? 'alert' : ''}><b>{v}</b><small>{k}</small></div>
           ))}
         </div>
-        <p className="small mute">확정 부족 = 도착했는데 못 받은 인원 − 배부 가능. 예상 부족은 명단의 미도착 인원이 모두 온다고 볼 때. 둘은 섞지 않아.</p>
+        <p className="small mute">확정 부족: 도착했으나 좌석을 받지 못한 인원 − 배부 가능 좌석. 예상 부족: 명단의 미도착 인원이 모두 온다고 가정한 값.</p>
       </div>
 
       <div className="card">
@@ -76,23 +76,23 @@ export function StatusTab(c: Ctx) {
         {!closed && (
           <ExtraForm c={c} />
         )}
-        <p className="small mute">받은 좌석은 좌석 탭에서 해당 추가발권을 골라 등록하면 바로 추천 대상에 들어가.</p>
+        <p className="small mute">받은 좌석은 좌석 탭에서 해당 추가발권을 선택해 등록하면 바로 추천 대상에 포함됩니다.</p>
       </div>
 
       <div className="card list">
         <h2>경기 마감 (2세트 종료 회수)</h2>
         {closed ? (
           <p>
-            마감됨. 실물 잔여 {data.inventoryCount?.physical_remaining} / 시스템 잔여 {data.inventoryCount?.system_remaining}
+            마감 완료. 실물 잔여 {data.inventoryCount?.physical_remaining} / 시스템 잔여 {data.inventoryCount?.system_remaining}
             {data.inventoryCount && data.inventoryCount.physical_remaining !== data.inventoryCount.system_remaining ? <b className="err"> (불일치)</b> : <b className="okc"> (일치)</b>}
           </p>
         ) : (
           <>
             <p className="small mute" style={{ margin: 0 }}>
-              남은 티켓을 실제로 세어서 입력해. 시스템 잔여({inv.available + inv.held}장)와 비교해서 재고 정확도를 기록하고, 남은 티켓은 회수, 미도착 요청은 미방문으로 처리해.
+              남은 실물 티켓 수를 입력하세요. 시스템 잔여({inv.available + inv.held}장)와 비교해 재고 정확도를 기록하고, 남은 티켓은 회수, 미도착 요청은 미방문으로 처리합니다.
             </p>
             <input inputMode="numeric" placeholder="실물 잔여 장수" value={phys} onChange={(e) => setPhys(e.target.value)} />
-            <button className="danger big" disabled={phys === ''} onClick={() => c.run(() => c.repo.closeMatch(data.match.id, Number(phys)), '경기 마감 완료')}>
+            <button className="danger big" disabled={phys === ''} onClick={() => c.run(() => c.repo.closeMatch(data.match.id, Number(phys)), '경기를 마감했습니다')}>
               마감하고 남은 티켓 회수
             </button>
           </>
@@ -121,7 +121,7 @@ function ExtraForm({ c }: { c: Ctx }) {
         <option value="DEMAND">수요 초과</option>
         <option value="FRAGMENTATION">파편화</option>
       </select>
-      <button disabled={!Number(qty)} onClick={() => c.run(async () => { await c.repo.addExtraIssue(c.data.match.id, Number(qty), qty, reason); setQty(''); }, '추가발권 요청 기록')}>
+      <button disabled={!Number(qty)} onClick={() => c.run(async () => { await c.repo.addExtraIssue(c.data.match.id, Number(qty), qty, reason); setQty(''); }, '추가발권 요청을 기록했습니다')}>
         기록
       </button>
     </div>

@@ -70,7 +70,7 @@ describe('연석 추천', () => {
     expect(best.contiguous).toBe(true);
     expect(best.pending.people).toBe(8);
     expect(best.pieces.map((p) => p.end - p.start + 1).sort()).toEqual([2, 4]);
-    expect(best.reasons.join(' ')).toContain('모두 계속 연석 가능');
+    expect(best.reasons.join(' ')).toContain('모두 연석 가능 유지');
   });
 
   it('5+3: 각 일행이 연석', () => {

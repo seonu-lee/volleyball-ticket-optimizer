@@ -16,7 +16,7 @@ export function RosterTab(c: Ctx) {
     try {
       setParsed(await parseRosterFile(f));
     } catch {
-      c.toast('파일을 읽지 못했어. 엑셀이나 CSV인지 확인해줘');
+      c.toast('파일을 읽지 못했습니다. 엑셀 또는 CSV 파일인지 확인하세요.');
     }
   };
   const total = data.requests.filter((r) => r.source === 'ROSTER').reduce((a, r) => a + r.cheer_requested, 0);
@@ -26,11 +26,11 @@ export function RosterTab(c: Ctx) {
       <div className="card list">
         <h2>명단 등록</h2>
         <p className="small mute" style={{ margin: 0 }}>
-          머리글에 이름(성명), 직책, 응원석, 가족석, 비고 열이 있으면 돼. 비고에 <code>9+8+7</code>처럼 적으면 일행 구성으로 읽어.
+          머리글에 이름(성명), 직책, 응원석, 가족석, 비고 열이 필요합니다. 비고에 <code>9+8+7</code>처럼 적힌 값은 일행 구성으로 인식합니다.
         </p>
         <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => onFile(e.target.files?.[0])} aria-label="명단 파일" />
         <details>
-          <summary className="small">엑셀에서 표 복사해서 붙여넣기</summary>
+          <summary className="small">엑셀 표 붙여넣기</summary>
           <textarea value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'이름\t직책\t응원석\t가족석\t비고\n선수A\t선수\t6\t4\t4+2'} />
           <button onClick={() => setParsed(parsePastedTable(paste))}>읽기</button>
         </details>
@@ -55,7 +55,7 @@ export function RosterTab(c: Ctx) {
               <button
                 className="primary"
                 disabled={!parsed.rows.length}
-                onClick={() => c.run(async () => { await c.repo.addRequests(data.match.id, parsed.rows); setParsed(null); setPaste(''); }, `${parsed.rows.length}명 등록 완료`)}
+                onClick={() => c.run(async () => { await c.repo.addRequests(data.match.id, parsed.rows); setParsed(null); setPaste(''); }, `${parsed.rows.length}명을 등록했습니다`)}
               >
                 {parsed.rows.length}명 등록
               </button>
@@ -88,7 +88,7 @@ export function RosterTab(c: Ctx) {
               </div>
             );
           })}
-          {!data.requests.length && <p className="mute">아직 명단이 없어.</p>}
+          {!data.requests.length && <p className="mute">등록된 명단이 없습니다.</p>}
         </div>
       </div>
     </div>
@@ -108,11 +108,11 @@ function EditRow({ c, id, done }: { c: Ctx; id: string; done: () => void }) {
       <input inputMode="numeric" value={fam} onChange={(e) => setFam(e.target.value)} />
       <div className="row">
         {r.status !== 'CANCELLED' ? (
-          <button className="danger" onClick={() => c.run(async () => { await c.repo.updateRequest(id, { status: 'CANCELLED' }); done(); }, '요청 취소')} disabled={r.status === 'ALLOCATED'}>
+          <button className="danger" onClick={() => c.run(async () => { await c.repo.updateRequest(id, { status: 'CANCELLED' }); done(); }, '요청을 취소했습니다')} disabled={r.status === 'ALLOCATED'}>
             요청 취소
           </button>
         ) : (
-          <button onClick={() => c.run(async () => { await c.repo.updateRequest(id, { status: 'EXPECTED' }); done(); }, '요청 복구')}>요청 복구</button>
+          <button onClick={() => c.run(async () => { await c.repo.updateRequest(id, { status: 'EXPECTED' }); done(); }, '요청을 복구했습니다')}>요청 복구</button>
         )}
         <button
           className="primary"
@@ -121,7 +121,7 @@ function EditRow({ c, id, done }: { c: Ctx; id: string; done: () => void }) {
             c.run(async () => {
               await c.repo.updateRequest(id, { expected_groups: groups, cheer_requested: groups.reduce((a, b) => a + b, 0), family_requested: Number(fam) || 0 });
               done();
-            }, '수정 완료')
+            }, '저장했습니다')
           }
         >
           저장

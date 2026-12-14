@@ -134,7 +134,7 @@ begin
   from jsonb_array_elements(p_groups) e, jsonb_array_elements_text(e->'ticket_ids') x;
 
   if ids is null or array_length(ids,1) <> (select count(distinct v) from unnest(ids) v) then
-    raise exception '같은 좌석이 두 번 들어감';
+    raise exception '같은 좌석이 중복 선택되었습니다';
   end if;
 
   -- 좌석 잠금 후 상태 확인
@@ -142,7 +142,7 @@ begin
     select 1 from tickets where id = any(ids) and match_id = p_match and status = 'AVAILABLE' for update
   ) t;
   if n_locked <> array_length(ids,1) then
-    raise exception '그 사이 다른 배부로 좌석이 바뀌었음. 다시 추천받아줘';
+    raise exception '좌석 상태가 변경되었습니다. 다시 추천받으세요';
   end if;
 
   for g in select * from jsonb_array_elements(p_groups) loop

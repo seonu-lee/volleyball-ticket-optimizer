@@ -10,7 +10,7 @@ import type { MatchRequest } from '../data/types';
 
 const COND: { v: Condition; label: string }[] = [
   { v: 'A', label: '일행별 연석' },
-  { v: 'B', label: '+ 가깝게' },
+  { v: 'B', label: '일행끼리 가깝게' },
   { v: 'C', label: '전체 연석' },
 ];
 
@@ -53,7 +53,7 @@ export function Distribute(c: Ctx) {
             </button>
           );
         })}
-        {!list.length && <p className="mute">명단이 비어 있어. 명단 탭에서 먼저 등록해줘.</p>}
+        {!list.length && <p className="mute">등록된 명단이 없습니다. 명단 탭에서 먼저 등록하세요.</p>}
       </div>
       <div className="card">
         {adding ? <OnsiteForm c={c} done={() => setAdding(false)} /> : <button className="big" onClick={() => setAdding(true)}>+ 명단에 없는 사람 현장 추가</button>}
@@ -80,7 +80,7 @@ function OnsiteForm({ c, done }: { c: Ctx; done: () => void }) {
   return (
     <div className="list">
       <h3>현장 추가</h3>
-      <input placeholder="이름 (누구 지인인지)" value={name} onChange={(e) => setName(e.target.value)} />
+      <input placeholder="이름 (관계자명 또는 방문자명)" value={name} onChange={(e) => setName(e.target.value)} />
       <input placeholder="직책 (선택)" value={role} onChange={(e) => setRole(e.target.value)} />
       <input placeholder="응원석 인원 예: 4 또는 4+2" inputMode="numeric" value={groups} onChange={(e) => setGroups(e.target.value)} />
       <input placeholder="가족석 인원 (없으면 비워둬)" inputMode="numeric" value={fam} onChange={(e) => setFam(e.target.value)} />
@@ -95,7 +95,7 @@ function OnsiteForm({ c, done }: { c: Ctx; done: () => void }) {
                 { name, role: role || '현장', cheer: g.reduce((a, b) => a + b, 0), family: famN, note: g.join('+'), source: 'ONSITE' },
               ]);
               done();
-            }, '현장 요청을 추가했어')
+            }, '현장 요청을 추가했습니다')
           }
         >
           추가
@@ -156,7 +156,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
       await c.repo.allocate(data.match.id, req.id, allocGroups);
       await c.repo.logRecommendation({ match_id: data.match.id, request_id: req.id, status: 'CONFIRMED', candidates: null, chosen_rank: pick + 1 });
       setRes(null);
-    }, `${p?.name} ${cand.unitSizes.reduce((a, b) => a + b, 0)}석 배부 완료`);
+    }, `${p?.name} ${cand.unitSizes.reduce((a, b) => a + b, 0)}석 배부를 완료했습니다`);
   };
 
   const hl = new Set<string>();
@@ -173,7 +173,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
           <span className={`chip ${req.status}`} style={{ flex: 'none' }}>{STATUS[req.status]}</span>
         </div>
         <p className="small mute" style={{ margin: 0 }}>
-          명단 응원석 {req.cheer_requested} / 가족석 {req.family_requested} / 명단 구성 {fmtGroups(req.expected_groups)}
+          응원석 {req.cheer_requested} / 가족석 {req.family_requested} / 명단 구성 {fmtGroups(req.expected_groups)}
           {req.note ? ` / 비고: ${req.note}` : ''}
         </p>
       </div>
@@ -184,16 +184,16 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
           <pre style={{ whiteSpace: 'pre-wrap', margin: '4px 0 12px' }}>
             {formatSeats(allocated.map((t) => ({ section: t.section, row: t.row_no, num: t.seat_no })))}
           </pre>
-          <button className="danger big" onClick={() => c.run(() => c.repo.cancelAllocation(data.match.id, req.id), '배부를 취소하고 좌석을 되돌렸어')}>
+          <button className="danger big" onClick={() => c.run(() => c.repo.cancelAllocation(data.match.id, req.id), '배부를 취소하고 좌석을 복구했습니다')}>
             배부 취소 (좌석 복구)
           </button>
           {req.status === 'ALLOCATED' && <MoreForm c={c} req={req} />}
-          {partial && <p className="err small">아직 {fmtGroups(remaining)}명은 좌석을 못 받음. 아래에서 연석 추천을 눌러줘 (티켓이 모자라면 추가발권 후 다시).</p>}
+          {partial && <p className="err small">{fmtGroups(remaining)}명은 아직 좌석 미배정 상태입니다. 아래에서 연석 추천을 누르세요. 티켓이 부족하면 추가발권 후 다시 진행합니다.</p>}
         </div>
       )}
       {req.status !== 'ALLOCATED' && (
         <div className="card list">
-          <label className="small mute">실제 온 인원 구성 (명단과 다르면 고쳐줘)</label>
+          <label className="small mute">실제 방문 인원 (일행이 나뉘면 4+2처럼 입력)</label>
           <input inputMode="numeric" value={groupsText} onChange={(e) => { setGroupsText(e.target.value); setRes(null); }} placeholder="예: 4+2" />
           <div className="row small mute">
             합계 {total}명{total !== req.cheer_requested ? <span className="err"> (명단 {req.cheer_requested}명과 다름)</span> : null}
@@ -210,10 +210,10 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
           <button className="primary big" disabled={!groups.length} onClick={run}>연석 추천</button>
           <div className="row">
             {req.status === 'EXPECTED' && (
-              <button onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'NO_SHOW' }), '미방문 처리')}>미방문 처리</button>
+              <button onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'NO_SHOW' }), '미방문 처리했습니다')}>미방문 처리</button>
             )}
             {req.status === 'NO_SHOW' && (
-              <button onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'EXPECTED' }), '미도착으로 되돌림')}>미방문 취소</button>
+              <button onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'EXPECTED' }), '미도착 상태로 되돌렸습니다')}>미방문 취소</button>
             )}
           </div>
         </div>
@@ -237,15 +237,15 @@ function Result({ c, res, pick, setPick, confirm }: { c: Ctx; res: RecommendResu
     <div>
       {sh && (
         <div className="banner warn">
-          <b>{sh.cause === 'DEMAND' ? `티켓 ${sh.need}장 부족 (수요 초과)` : '붙은 자리가 없음 (파편화)'}</b>
+          <b>{sh.cause === 'DEMAND' ? `티켓 ${sh.need}장 부족 (수요 초과)` : '연석 블록 없음 (파편화)'}</b>
           <div className="small">{sh.note}</div>
           <div className="list" style={{ marginTop: 8 }}>
             {sh.options.map((o, i) => (
               <button
                 key={i}
-                onClick={() => c.run(() => c.repo.addExtraIssue(c.data.match.id, o.qty, o.blocks.join('+'), sh.cause), `추가발권 ${o.qty}장 요청을 기록했어`)}
+                onClick={() => c.run(() => c.repo.addExtraIssue(c.data.match.id, o.qty, o.blocks.join('+'), sh.cause), `추가발권 ${o.qty}장 요청을 기록했습니다`)}
               >
-                {o.label} → 요청 기록
+                {o.label} / 요청 기록
               </button>
             ))}
           </div>
@@ -263,10 +263,10 @@ function Result({ c, res, pick, setPick, confirm }: { c: Ctx; res: RecommendResu
       ))}
       {res.candidates.length > 0 && (
         <button className="primary big" onClick={confirm}>
-          후보 {pick + 1}로 배부 확정 (실물 티켓 확인 후)
+          후보 {pick + 1}로 배부 확정
         </button>
       )}
-      {res.candidates.length === 0 && <p className="err">지금 줄 수 있는 좌석이 없어.</p>}
+      {res.candidates.length === 0 && <p className="err">배부 가능한 좌석이 없습니다.</p>}
     </div>
   );
 }
@@ -278,7 +278,7 @@ function MoreForm({ c, req }: { c: Ctx; req: MatchRequest }) {
   const [open, setOpen] = useState(false);
   const [t, setT] = useState('');
   const g = parseGroups(t);
-  if (!open) return <button className="big" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>+ 같은 일행이 더 왔어</button>;
+  if (!open) return <button className="big" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>+ 같은 일행 추가 방문</button>;
   return (
     <div className="list" style={{ marginTop: 8 }}>
       <input inputMode="numeric" placeholder="추가로 온 인원 예: 2" value={t} onChange={(e) => setT(e.target.value)} />
@@ -287,7 +287,7 @@ function MoreForm({ c, req }: { c: Ctx; req: MatchRequest }) {
         <button
           className="primary"
           disabled={!g.length}
-          onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'ARRIVED', actual_groups: [...(req.actual_groups ?? []), ...g] }), `${g.join('+')}명 추가. 아래에서 연석 추천을 눌러줘`)}
+          onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'ARRIVED', actual_groups: [...(req.actual_groups ?? []), ...g] }), `${g.join('+')}명을 추가했습니다. 연석 추천을 눌러 좌석을 배정하세요`)}
         >
           추가
         </button>
@@ -307,16 +307,16 @@ function FamilyCard({ c, req }: { c: Ctx; req: MatchRequest }) {
       <h3>가족석</h3>
       <p className="small" style={{ margin: 0 }}>
         명단 {req.family_requested}명 / 입장 <b>{entered}</b>명
-        {left > 0 ? <span className="mute"> (남은 {left}명)</span> : left < 0 ? <span className="err"> (명단보다 {-left}명 더 옴)</span> : entered > 0 ? <span className="okc"> (명단과 같음)</span> : null}
+        {left > 0 ? <span className="mute"> (미입장 {left}명)</span> : left < 0 ? <span className="err"> (명단 대비 +{-left}명)</span> : entered > 0 ? <span className="okc"> (명단과 같음)</span> : null}
       </p>
       <div className="row">
         {[1, 2, 3, 4].map((k) => (
-          <button key={k} style={{ flex: '1 1 0' }} onClick={() => c.run(() => c.repo.addFamilyEntry(c.data.match.id, req.id, k), `가족석 ${k}명 입장`)}>+{k}</button>
+          <button key={k} style={{ flex: '1 1 0' }} onClick={() => c.run(() => c.repo.addFamilyEntry(c.data.match.id, req.id, k), `가족석 ${k}명 입장 기록`)}>+{k}</button>
         ))}
       </div>
       <div className="row">
         <input inputMode="numeric" placeholder="직접 입력" value={n} onChange={(e) => setN(e.target.value)} style={{ flex: '1 1 50%' }} />
-        <button disabled={!Number(n)} onClick={() => c.run(async () => { await c.repo.addFamilyEntry(c.data.match.id, req.id, Number(n)); setN(''); }, `가족석 ${n}명 입장`)}>입장</button>
+        <button disabled={!Number(n)} onClick={() => c.run(async () => { await c.repo.addFamilyEntry(c.data.match.id, req.id, Number(n)); setN(''); }, `가족석 ${n}명 입장 기록`)}>입장</button>
       </div>
       {entries.length > 0 && (
         <div className="small mute">

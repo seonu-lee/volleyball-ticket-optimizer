@@ -107,7 +107,7 @@ export class LocalRepo implements Repo {
   async loadMatch(id: string): Promise<MatchData> {
     const s = this.s;
     const match = s.matches.find((m) => m.id === id);
-    if (!match) throw new Error('경기를 찾을 수 없음');
+    if (!match) throw new Error('경기를 찾을 수 없습니다');
     const requests = s.requests.filter((r) => r.match_id === id);
     const reqIds = new Set(requests.map((r) => r.id));
     const pIds = new Set(requests.map((r) => r.personnel_id));
@@ -126,7 +126,7 @@ export class LocalRepo implements Repo {
   async addTickets(matchId: string, seats: SeatRef[], source: 'INITIAL' | 'EXTRA', extraIssueId: string | null = null) {
     const have = new Set(this.s.tickets.filter((t) => t.match_id === matchId).map((t) => `${t.section}-${t.row_no}-${t.seat_no}`));
     const dup = seats.filter((x) => have.has(`${x.section}-${x.row}-${x.num}`));
-    if (dup.length) throw new Error(`이미 등록된 좌석 ${dup.length}개`);
+    if (dup.length) throw new Error(`이미 등록된 좌석이 ${dup.length}개 있습니다`);
     for (const x of seats)
       this.s.tickets.push({ id: uid(), match_id: matchId, section: x.section, row_no: x.row, seat_no: x.num, source, extra_issue_id: extraIssueId, status: 'AVAILABLE' });
     this.log(matchId, 'ticket', '-', 'add', { count: seats.length, source });
@@ -134,7 +134,7 @@ export class LocalRepo implements Repo {
   }
   async setTicketStatus(matchId: string, ids: string[], status: TicketStatus) {
     for (const t of this.s.tickets) if (ids.includes(t.id)) {
-      if (t.status === 'ALLOCATED') throw new Error('배부 완료 좌석은 배부 취소로만 바꿀 수 있음');
+      if (t.status === 'ALLOCATED') throw new Error('배부 완료 좌석은 배부 취소로만 변경할 수 있습니다');
       t.status = status;
     }
     this.log(matchId, 'ticket', ids.join(','), 'status', { status });
@@ -155,7 +155,7 @@ export class LocalRepo implements Repo {
   }
   async updateRequest(id: string, patch: Partial<MatchRequest>) {
     const r = this.s.requests.find((x) => x.id === id);
-    if (!r) throw new Error('요청 없음');
+    if (!r) throw new Error('요청을 찾을 수 없습니다');
     if (patch.status === 'ARRIVED' && !r.arrived_at) patch.arrived_at = now();
     Object.assign(r, patch);
     this.log(r.match_id, 'request', id, 'update', patch);
@@ -166,8 +166,8 @@ export class LocalRepo implements Repo {
     const ids = groups.flatMap((g) => g.ticketIds);
     const ts = ids.map((id) => this.s.tickets.find((t) => t.id === id));
     if (ts.some((t) => !t || t.match_id !== matchId || t.status !== 'AVAILABLE'))
-      throw new Error('그 사이 다른 배부로 좌석이 바뀌었음. 다시 추천받아줘');
-    if (new Set(ids).size !== ids.length) throw new Error('같은 좌석이 두 번 들어감');
+      throw new Error('좌석 상태가 변경되었습니다. 다시 추천받으세요');
+    if (new Set(ids).size !== ids.length) throw new Error('같은 좌석이 중복 선택되었습니다');
     const r = this.s.requests.find((x) => x.id === requestId)!;
     const at = now();
     for (const g of groups) {

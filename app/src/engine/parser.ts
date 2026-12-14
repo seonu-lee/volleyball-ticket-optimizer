@@ -44,40 +44,40 @@ export function parseSeatText(text: string, venue: Venue, existing: Set<string> 
 
     const m = t.match(LINE_RE);
     if (!m) {
-      errors.push(issue('형식을 알 수 없음. 예: C1 1열 1-10'));
+      errors.push(issue('형식 오류 (예: C1 1열 1-10)'));
       return;
     }
     const section = normalizeSection(venue, m[1].replace(/\s+/g, ''));
     if (!section) {
-      errors.push(issue(`없는 구역: ${m[1]}`));
+      errors.push(issue(`등록되지 않은 구역: ${m[1]}`));
       return;
     }
     const row = Number(m[2]);
     const spec = getRow(venue, section, row);
     if (!spec) {
-      errors.push(issue(`${section}에 ${row}열이 없음`));
+      errors.push(issue(`${section}에 ${row}열 없음`));
       return;
     }
     const rest = m[3].replace(/번/g, ' ').trim();
     if (!rest) {
-      errors.push(issue('좌석 번호가 없음'));
+      errors.push(issue('좌석 번호 누락'));
       return;
     }
     const tokens = rest.split(/[,\s]+/).filter(Boolean);
     for (const tok of tokens) {
       const r = tok.match(/^(\d+)(?:\s*[-~]\s*(\d+))?$/);
       if (!r) {
-        errors.push(issue(`번호를 읽을 수 없음: ${tok}`));
+        errors.push(issue(`번호 형식 오류: ${tok}`));
         continue;
       }
       const a = Number(r[1]);
       const b = r[2] ? Number(r[2]) : a;
       if (b < a) {
-        errors.push(issue(`범위가 거꾸로임: ${tok}`));
+        errors.push(issue(`범위 순서 오류: ${tok}`));
         continue;
       }
       if (a < 1 || b > spec.seats) {
-        errors.push(issue(`${section} ${row}열은 1~${spec.seats}번까지임: ${tok}`));
+        errors.push(issue(`${section} ${row}열 범위 초과 (1~${spec.seats}번): ${tok}`));
         continue;
       }
       for (let n = a; n <= b; n++) {
@@ -88,7 +88,7 @@ export function parseSeatText(text: string, venue: Venue, existing: Set<string> 
           continue;
         }
         if (seen.has(k)) {
-          warnings.push(issue(`입력 안에서 중복: ${section} ${row}열 ${n}번 (한 번만 등록)`));
+          warnings.push(issue(`입력 내 중복: ${section} ${row}열 ${n}번 (1회만 등록)`));
           continue;
         }
         seen.add(k);

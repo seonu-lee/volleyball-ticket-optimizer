@@ -8,7 +8,7 @@ export function Login({ onDone }: { onDone: () => void }) {
   const go = async () => {
     setErr('');
     const { error } = await supabase()!.auth.signInWithPassword({ email, password: pw });
-    if (error) setErr('로그인 실패: 이메일이나 비밀번호를 확인해줘');
+    if (error) setErr('로그인에 실패했습니다. 이메일과 비밀번호를 확인하세요.');
     else onDone();
   };
   return (
