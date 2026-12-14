@@ -231,6 +231,10 @@ export class SupabaseRepo implements Repo {
     check(await this.sb.from('family_entries').insert({ request_id: requestId, entered_count: count }));
     await this.audit(matchId, 'family', requestId, 'enter', { count });
   }
+  async deleteFamilyEntry(matchId: string, entryId: string) {
+    check(await this.sb.from('family_entries').delete().eq('id', entryId));
+    await this.audit(matchId, 'family', entryId, 'delete');
+  }
   async closeMatch(matchId: string, physicalRemaining: number) {
     check(await this.sb.rpc('close_match', { p_match: matchId, p_physical: physicalRemaining }));
   }

@@ -37,6 +37,7 @@ export interface Repo {
   addExtraIssue(matchId: string, qty: number, blocks: string, reason: 'DEMAND' | 'FRAGMENTATION'): Promise<void>;
   receiveExtra(matchId: string, issueId: string, seats: SeatRef[]): Promise<void>;
   addFamilyEntry(matchId: string, requestId: string, count: number): Promise<void>;
+  deleteFamilyEntry(matchId: string, entryId: string): Promise<void>;
   closeMatch(matchId: string, physicalRemaining: number): Promise<void>;
   logRecommendation(log: Omit<RecommendationLog, 'id' | 'created_at'>): Promise<void>;
   exportAll(): Promise<unknown>;
@@ -324,6 +325,11 @@ export class LocalRepo implements Repo {
   async addFamilyEntry(matchId: string, requestId: string, count: number) {
     this.s.familyEntries.push({ id: uid(), request_id: requestId, entered_count: count, entered_at: now() });
     this.log(matchId, 'family', requestId, 'enter', { count });
+    this.save();
+  }
+  async deleteFamilyEntry(matchId: string, entryId: string) {
+    this.s.familyEntries = this.s.familyEntries.filter((f) => f.id !== entryId);
+    this.log(matchId, 'family', entryId, 'delete');
     this.save();
   }
   async closeMatch(matchId: string, physicalRemaining: number) {

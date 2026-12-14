@@ -328,8 +328,17 @@ function FamilyCard({ c, req }: { c: Ctx; req: MatchRequest }) {
         <button disabled={!Number(n)} onClick={() => c.run(async () => { await c.repo.addFamilyEntry(c.data.match.id, req.id, Number(n)); setN(''); }, `가족석 ${n}명 입장 기록`)}>입장</button>
       </div>
       {entries.length > 0 && (
-        <div className="small mute">
-          {entries.map((f) => `${new Date(f.entered_at).toTimeString().slice(0, 5)} ${f.entered_count}명`).join(' / ')}
+        <div className="row small mute" style={{ justifyContent: 'space-between' }}>
+          <span style={{ flex: '1 1 auto' }}>{entries.map((f) => `${new Date(f.entered_at).toTimeString().slice(0, 5)} ${f.entered_count}명`).join(' / ')}</span>
+          <button
+            className="mini"
+            onClick={() => {
+              const last = [...entries].sort((a, b) => a.entered_at.localeCompare(b.entered_at)).pop()!;
+              c.run(() => c.repo.deleteFamilyEntry(c.data.match.id, last.id), `마지막 입장 기록(${last.entered_count}명)을 취소했습니다`);
+            }}
+          >
+            마지막 기록 취소
+          </button>
         </div>
       )}
     </div>
