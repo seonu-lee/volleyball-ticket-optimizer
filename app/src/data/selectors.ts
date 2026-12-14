@@ -18,9 +18,18 @@ export function blocksOf(venue: Venue, d: MatchData): Block[] {
 
 /** 아직 안 온 일행들의 예상 구성 (명단 기준). exceptId는 지금 배부 중인 요청 */
 export function pendingGroups(d: MatchData, exceptId?: string): number[] {
-  return d.requests
+  const expected = d.requests
     .filter((r) => r.status === 'EXPECTED' && r.id !== exceptId)
     .flatMap((r) => (r.condition === 'C' ? [sum(r.expected_groups)] : r.expected_groups));
+  // 일부만 받아 간 요청의 남은 인원도 한 일행으로 보고 자리를 남겨둔다 (DL-036)
+  const rest = d.requests.filter((r) => r.id !== exceptId).map((r) => remainingCheer(d, r)).filter((n) => n > 0);
+  return [...expected, ...rest];
+}
+
+/** 배부 완료 상태지만 명단 요청 수보다 적게 받은 경우 남은 인원 */
+export function remainingCheer(d: MatchData, r: MatchRequest): number {
+  if (r.status !== 'ALLOCATED') return 0;
+  return Math.max(0, r.cheer_requested - seatsOfRequest(d, r.id).length);
 }
 
 export const peopleOf = (r: MatchRequest) => sum(r.actual_groups ?? r.expected_groups);
@@ -45,8 +54,10 @@ export interface Inventory {
 export function inventory(d: MatchData): Inventory {
   const c = (f: (t: Ticket) => boolean) => d.tickets.filter(f).length;
   const available = c((t) => t.status === 'AVAILABLE');
-  const expectedPeople = sum(d.requests.filter((r) => r.status === 'EXPECTED').map(peopleOf));
-  const waitingPeople = sum(d.requests.filter((r) => r.status === 'ARRIVED').map(peopleOf));
+  const expectedPeople =
+    sum(d.requests.filter((r) => r.status === 'EXPECTED').map(peopleOf)) + sum(d.requests.map((r) => remainingCheer(d, r)));
+  // 도착했지만 아직 못 받은 인원 (같은 일행 추가 방문이면 이미 받은 좌석은 뺀다)
+  const waitingPeople = sum(d.requests.filter((r) => r.status === 'ARRIVED').map((r) => Math.max(0, peopleOf(r) - seatsOfRequest(d, r.id).length)));
   return {
     initial: c((t) => t.source === 'INITIAL'),
     extra: c((t) => t.source === 'EXTRA'),
