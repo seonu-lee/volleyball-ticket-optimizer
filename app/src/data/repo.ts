@@ -59,8 +59,8 @@ export function buildRequest(matchId: string, personnelId: string, r: NewRequest
     front_requested: /앞/.test(r.note),
     expected_groups: comp ?? (r.cheer > 0 ? [r.cheer] : []),
     actual_groups: null,
-    status: r.source === 'ONSITE' ? 'ARRIVED' : 'EXPECTED',
-    arrived_at: r.source === 'ONSITE' ? now() : null,
+    status: r.source === 'ONSITE' && !r.pending ? 'ARRIVED' : 'EXPECTED',
+    arrived_at: r.source === 'ONSITE' && !r.pending ? now() : null,
   };
 }
 

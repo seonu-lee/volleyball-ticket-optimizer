@@ -42,6 +42,7 @@ export function Distribute(c: Ctx) {
             <button className="item card" style={{ margin: 0 }} key={r.id} onClick={() => setSel(r.id)}>
               <span>
                 <b>{p?.name}</b> <span className="mute small">{p?.role}</span>
+                {r.source === 'ONSITE' && <span className="chip" style={{ marginLeft: 6 }}>{r.note.includes('추가 요청') ? '추가 요청' : '현장'}</span>}
                 <br />
                 <span className="small mute">
                   응원 {r.cheer_requested}석 ({fmtGroups(r.expected_groups)}){r.family_requested ? ` / 가족 ${r.family_requested}` : ''}
@@ -171,7 +172,10 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
       <button onClick={back} style={{ marginTop: 10 }}>← 목록</button>
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2 style={{ flex: 'none' }}>{p?.name} <span className="mute small">{p?.role}</span></h2>
+          <h2 style={{ flex: 'none' }}>
+            {p?.name} <span className="mute small">{p?.role}</span>
+            {req.source === 'ONSITE' && <span className="chip" style={{ marginLeft: 6 }}>{req.note.includes('추가 요청') ? '추가 요청' : '현장'}</span>}
+          </h2>
           <span className={`chip ${req.status}`} style={{ flex: 'none' }}>{STATUS[req.status]}</span>
         </div>
         <p className="small mute" style={{ margin: 0 }}>
@@ -179,6 +183,8 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
           {req.note ? ` / 비고: ${req.note}` : ''}
         </p>
       </div>
+
+      {req.source === 'ROSTER' && <ExtraRequest c={c} req={req} />}
 
       {allocated.length > 0 && (
         <div className="card">
@@ -325,6 +331,49 @@ function FamilyCard({ c, req }: { c: Ctx; req: MatchRequest }) {
           {entries.map((f) => `${new Date(f.entered_at).toTimeString().slice(0, 5)} ${f.entered_count}명`).join(' / ')}
         </div>
       )}
+    </div>
+  );
+}
+
+/** 명단 외 추가 요청 (예: 감독이 2+2 추가 요청). 원래 명단 숫자는 그대로 두고 별도 요청으로 기록 */
+function ExtraRequest({ c, req }: { c: Ctx; req: MatchRequest }) {
+  const [open, setOpen] = useState(false);
+  const [t, setT] = useState('');
+  const [fam, setFam] = useState('');
+  const p = nameOf(c.data, req.personnel_id);
+  const g = parseGroups(t);
+  const famN = Number(fam) || 0;
+  if (!open)
+    return (
+      <button className="big" style={{ marginBottom: 4 }} onClick={() => setOpen(true)}>
+        + 명단 외 추가 요청
+      </button>
+    );
+  return (
+    <div className="card list">
+      <h3>명단 외 추가 요청</h3>
+      <p className="small mute" style={{ margin: 0 }}>원래 명단 숫자는 그대로 두고 추가분만 따로 기록합니다. 도착하면 배부 목록의 "추가 요청" 항목에서 배부합니다.</p>
+      <input inputMode="numeric" placeholder="응원석 예: 2+2" value={t} onChange={(e) => setT(e.target.value)} />
+      <input inputMode="numeric" placeholder="가족석 (없으면 비워두기)" value={fam} onChange={(e) => setFam(e.target.value)} />
+      <div className="row">
+        <button onClick={() => setOpen(false)}>닫기</button>
+        <button
+          className="primary"
+          disabled={!g.length && !famN}
+          onClick={() =>
+            c.run(async () => {
+              await c.repo.addRequests(c.data.match.id, [
+                { name: p?.name ?? '', role: p?.role ?? '', cheer: g.reduce((a, b) => a + b, 0), family: famN, note: `추가 요청 ${g.join('+')}`.trim(), source: 'ONSITE', pending: true },
+              ]);
+              setOpen(false);
+              setT('');
+              setFam('');
+            }, `${p?.name} 추가 요청을 기록했습니다`)
+          }
+        >
+          기록
+        </button>
+      </div>
     </div>
   );
 }

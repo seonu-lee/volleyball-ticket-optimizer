@@ -136,4 +136,5 @@ export interface NewRequest {
   family: number;
   note: string;
   source: 'ROSTER' | 'ONSITE';
+  pending?: boolean; // 현장 경로지만 아직 도착 전 (예: 관계자의 추가 요청)
 }
