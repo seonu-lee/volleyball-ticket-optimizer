@@ -23,9 +23,8 @@ export function Distribute(c: Ctx) {
   const list = useMemo(() => {
     const order = { ARRIVED: 0, EXPECTED: 1, ALLOCATED: 2, NO_SHOW: 3, CANCELLED: 4 };
     return data.requests
-      .filter((r) => r.cheer_requested > 0 || r.family_requested > 0 || r.source === 'ONSITE')
       .filter((r) => !q || (nameOf(data, r.personnel_id)?.name ?? '').includes(q.trim()))
-      .sort((a, b) => order[a.status] - order[b.status]);
+      .sort((a, b) => Number(none(a)) - Number(none(b)) || order[a.status] - order[b.status]);
   }, [data, q]);
 
   const req = data.requests.find((r) => r.id === sel);
@@ -49,7 +48,7 @@ export function Distribute(c: Ctx) {
                   {r.actual_groups ? ` / 실제 ${fmtGroups(r.actual_groups)}` : ''}
                 </span>
               </span>
-              <span className={`chip ${r.status}`}>{STATUS[r.status]}</span>
+              <span className={`chip ${none(r) ? 'NONE' : r.status}`}>{none(r) ? '요청 없음' : STATUS[r.status]}</span>
             </button>
           );
         })}
@@ -61,6 +60,9 @@ export function Distribute(c: Ctx) {
     </div>
   );
 }
+
+/** 명단에는 있지만 이번 경기 요청이 없는 사람 (현장에서 요청하면 그대로 배부 가능) */
+const none = (r: MatchRequest) => r.source === 'ROSTER' && r.status === 'EXPECTED' && r.cheer_requested === 0 && r.family_requested === 0;
 
 export const STATUS: Record<MatchRequest['status'], string> = {
   EXPECTED: '미도착',

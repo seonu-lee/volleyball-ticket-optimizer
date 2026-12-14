@@ -96,3 +96,4 @@ details summary { cursor: pointer; min-height: 32px; }
 .map.painting .seat:not(:disabled) { cursor: crosshair; }
 .seat.add { background: var(--ok); outline: 2px solid var(--ok); }
 .seat.del { background: transparent; outline: 2px solid var(--acc); }
+.chip.NONE { color: var(--mute); border-style: dashed; }

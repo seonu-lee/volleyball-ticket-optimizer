@@ -31,7 +31,6 @@ export function rowsToRequests(table: (string | number | null | undefined)[][]):
     };
     const cheer = num(iCheer);
     const family = num(iFam);
-    if (cheer === 0 && family === 0) return; // 요청 없음
     rows.push({
       name,
       role: iRole >= 0 ? String(r[iRole] ?? '').trim() : '',
@@ -83,10 +82,6 @@ export function parseQuickLines(text: string): RosterParse {
     const cheer = Number(tok.shift());
     const family = tok.length && /^\d+$/.test(tok[0]) ? Number(tok.shift()) : 0;
     const note = tok.join(' ');
-    if (cheer === 0 && family === 0) {
-      errors.push(`${i + 1}줄: 응원석과 가족석이 모두 0 (${t})`);
-      return;
-    }
     rows.push({ name, role, cheer, family, note, source: 'ROSTER' });
   });
   return { rows, errors };

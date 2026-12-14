@@ -129,14 +129,15 @@ describe('연석 추천', () => {
 });
 
 describe('명단 빠른 입력', () => {
-  it('직책, 가족석, 비고를 생략할 수 있다', () => {
-    const r = parseQuickLines('선수A 선수 6 4 4+2\n코치B 코치 4\n선수C 3 2\n이상한줄 선수\n0명 0 0');
+  it('직책, 가족석, 비고를 생략할 수 있고 요청 없는 사람(0 0)도 명단에 남긴다', () => {
+    const r = parseQuickLines('선수A 선수 6 4 4+2\n코치B 코치 4\n선수C 3 2\n이상한줄 선수\n선수D 선수 0 0');
     expect(r.rows).toEqual([
       { name: '선수A', role: '선수', cheer: 6, family: 4, note: '4+2', source: 'ROSTER' },
       { name: '코치B', role: '코치', cheer: 4, family: 0, note: '', source: 'ROSTER' },
       { name: '선수C', role: '', cheer: 3, family: 2, note: '', source: 'ROSTER' },
+      { name: '선수D', role: '선수', cheer: 0, family: 0, note: '', source: 'ROSTER' },
     ]);
-    expect(r.errors).toHaveLength(2);
+    expect(r.errors).toHaveLength(1);
   });
 });
 
