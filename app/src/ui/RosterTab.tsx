@@ -205,6 +205,7 @@ function Squad({ c, people }: { c: Ctx; people: Personnel[] }) {
       </div>
       <button onClick={renumber}>순번 1부터 다시 매기기</button>
       <OrderPaste c={c} />
+      {inactive.length > 0 && <PurgeButton c={c} people={inactive} />}
       {inactive.length > 0 && (
         <div className="small mute">
           제외된 인원:{' '}
@@ -324,6 +325,30 @@ function OrderPaste({ c }: { c: Ctx }) {
           {list.length}명 순서 적용
         </button>
       </div>
+    </div>
+  );
+}
+
+/** 제외된 인원 영구 삭제 (두 번 눌러 확인) */
+function PurgeButton({ c, people }: { c: Ctx; people: Personnel[] }) {
+  const [armed, setArmed] = useState(false);
+  const [note, setNote] = useState('');
+  return (
+    <div className="list">
+      <button
+        className={armed ? 'danger' : ''}
+        onClick={() => {
+          if (!armed) return setArmed(true);
+          setArmed(false);
+          c.run(async () => {
+            const r = await c.repo.deletePersonnel(people.map((p) => p.id));
+            setNote(r.kept.length ? `${r.kept.join(', ')}은(는) 지난 경기 기록이 있어 남겨두었습니다. 해당 경기를 삭제하면 지울 수 있습니다.` : '');
+          }, '제외된 인원을 삭제했습니다');
+        }}
+      >
+        {armed ? `${people.length}명 영구 삭제 확인` : `제외된 인원 ${people.length}명 영구 삭제`}
+      </button>
+      {note && <p className="small mute" style={{ margin: 0 }}>{note}</p>}
     </div>
   );
 }

@@ -59,7 +59,6 @@ export class SupabaseRepo implements Repo {
     ]);
     const reqs = check(requests) as MatchRequest[];
     const reqIds = reqs.map((r) => r.id);
-    const pIds = new Set(reqs.map((r) => r.personnel_id));
     const [personnelAll, groups, family] = await Promise.all([
       sb.from('personnel').select('*').order('seq'),
       reqIds.length ? sb.from('request_groups').select('*').in('request_id', reqIds) : Promise.resolve({ data: [], error: null }),
@@ -68,7 +67,7 @@ export class SupabaseRepo implements Repo {
     return {
       match: check(match),
       tickets: check(tickets),
-      personnel: (check(personnelAll) as Personnel[]).filter((p) => p.active || pIds.has(p.id)),
+      personnel: check(personnelAll) as Personnel[], // 제외된 인원 포함 (화면에서 거른다)
       requests: reqs,
       groups: check(groups),
       allocations: check(allocations),
@@ -132,6 +131,15 @@ export class SupabaseRepo implements Repo {
   async updatePersonnel(id: string, patch: Partial<Personnel>) {
     check(await this.sb.from('personnel').update(patch).eq('id', id));
     await this.audit(null, 'personnel', id, 'update', patch);
+  }
+  async deletePersonnel(ids: string[]) {
+    const used = check(await this.sb.from('match_requests').select('personnel_id').in('personnel_id', ids)) as { personnel_id: string }[];
+    const usedSet = new Set(used.map((u) => u.personnel_id));
+    const del = ids.filter((id) => !usedSet.has(id));
+    if (del.length) check(await this.sb.from('personnel').delete().in('id', del));
+    const keptRows = usedSet.size ? (check(await this.sb.from('personnel').select('name').in('id', [...usedSet])) as { name: string }[]) : [];
+    await this.audit(null, 'personnel', del.join(','), 'delete', { deleted: del.length });
+    return { deleted: del.length, kept: keptRows.map((r) => r.name) };
   }
   async setSquadOrder(list: { name: string; role: string }[]) {
     const all = check(await this.sb.from('personnel').select('*')) as Personnel[];

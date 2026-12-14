@@ -27,6 +27,8 @@ export interface Repo {
   updatePersonnel(id: string, patch: Partial<Personnel>): Promise<void>;
   /** 선수단 순서 일괄 지정: 목록 순서대로 순번 1..n, 목록에 없는 인원은 제외 처리 */
   setSquadOrder(list: { name: string; role: string }[]): Promise<void>;
+  /** 인원 영구 삭제. 경기 기록(요청)이 남아 있는 인원은 지우지 않고 이름을 돌려준다 */
+  deletePersonnel(ids: string[]): Promise<{ deleted: number; kept: string[] }>;
   updateRequest(id: string, patch: Partial<MatchRequest>): Promise<void>;
   allocate(matchId: string, requestId: string, groups: AllocateGroup[]): Promise<void>;
   cancelAllocation(matchId: string, requestId: string): Promise<void>;
@@ -119,11 +121,10 @@ export class LocalRepo implements Repo {
     if (!match) throw new Error('경기를 찾을 수 없습니다');
     const requests = s.requests.filter((r) => r.match_id === id);
     const reqIds = new Set(requests.map((r) => r.id));
-    const pIds = new Set(requests.map((r) => r.personnel_id));
     return {
       match,
       tickets: s.tickets.filter((t) => t.match_id === id),
-      personnel: s.personnel.filter((p) => p.active !== false || pIds.has(p.id)),
+      personnel: s.personnel, // 제외된 인원도 선수단 관리에서 보이도록 전체를 넘긴다
       requests,
       groups: s.groups.filter((g) => reqIds.has(g.request_id)),
       allocations: s.allocations.filter((a) => a.match_id === id),
@@ -204,6 +205,16 @@ export class LocalRepo implements Repo {
     if (p) Object.assign(p, patch);
     this.log(null, 'personnel', id, 'update', patch);
     this.save();
+  }
+  async deletePersonnel(ids: string[]) {
+    const used = new Set(this.s.requests.map((r) => r.personnel_id));
+    const kept = this.s.personnel.filter((p) => ids.includes(p.id) && used.has(p.id)).map((p) => p.name);
+    const before = this.s.personnel.length;
+    this.s.personnel = this.s.personnel.filter((p) => !ids.includes(p.id) || used.has(p.id));
+    const deleted = before - this.s.personnel.length;
+    this.log(null, 'personnel', ids.join(','), 'delete', { deleted, kept });
+    this.save();
+    return { deleted, kept };
   }
   async setSquadOrder(list: { name: string; role: string }[]) {
     const keep = new Set<string>();
