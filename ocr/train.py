@@ -12,6 +12,9 @@ clf = MLPClassifier(hidden_layer_sizes=(96,), activation='relu', alpha=1e-4, bat
                     learning_rate_init=2e-3, max_iter=40, early_stopping=True, random_state=0)
 clf.fit(X, y)
 print('synthetic val acc', (clf.predict(Xv) == yv).mean())
-w = {'in': [24, 16], 'layers': [{'W': c.T.round(5).tolist(), 'b': b.round(5).tolist()} for c, b in zip(clf.coefs_, clf.intercepts_)]}
-json.dump(w, open('digits_mlp.json', 'w'))
+# 앱용 가중치: float32를 이어 붙여 base64로 (W1 384x96, b1 96, W2 96x10, b2 10, 행 우선)
+import base64
+parts = [clf.coefs_[0], clf.intercepts_[0], clf.coefs_[1], clf.intercepts_[1]]
+buf = np.concatenate([p.astype(np.float32).ravel() for p in parts]).tobytes()
+json.dump({'shape': [384, 96, 10], 'input': [24, 16], 'b64': base64.b64encode(buf).decode()}, open('digits_mlp.json', 'w'))
 import pickle; pickle.dump(clf, open('/home/claude/ocrwork/clf.pkl', 'wb'))

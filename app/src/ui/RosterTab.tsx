@@ -1,8 +1,12 @@
 // 명단: 고정 선수단 명단에 경기별 응원석/가족석/비고 숫자만 입력
-import { useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import type { Ctx } from './ctx';
 import { parsePastedTable, parseQuickLines, parseRosterFile, type RosterParse } from '../data/roster';
 import type { Personnel, RequestNumbers } from '../data/types';
+import type { OcrApply } from '../ocr/OcrModal';
+
+// 사진 인식 화면은 누를 때만 받는다 (모델 가중치 포함)
+const OcrModal = lazy(() => import('../ocr/OcrModal').then((m) => ({ default: m.OcrModal })));
 
 interface Cell {
   cheer: string;
@@ -38,6 +42,26 @@ export function RosterTab(c: Ctx) {
     return m;
   };
   const [cells, setCells] = useState<Record<string, Cell>>(initial);
+  const [ocr, setOcr] = useState(false);
+  const squad = rosterPeople.filter((p) => p.active !== false);
+  const applyOcr = (rows: OcrApply[]) => {
+    setCells((prev) => {
+      const n = { ...prev };
+      for (const r of rows) {
+        const p = squad[r.row - 1];
+        if (!p) continue;
+        const cur = n[p.id] ?? { cheer: '', family: '', note: '' };
+        n[p.id] = {
+          ...cur,
+          cheer: r.cheer === null ? cur.cheer : r.cheer ? String(r.cheer) : '',
+          family: r.family === null ? cur.family : r.family ? String(r.family) : '',
+        };
+      }
+      return n;
+    });
+    setOcr(false);
+    c.toast('사진에서 읽은 숫자를 채웠습니다. 확인 후 저장하세요');
+  };
   const inputs = useRef<(HTMLInputElement | null)[]>([]);
 
   const dirty = rosterPeople.filter((p) => {
@@ -70,7 +94,10 @@ export function RosterTab(c: Ctx) {
   return (
     <div>
       <div className="card">
-        <h2>이번 경기 요청</h2>
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2 style={{ flex: 'none', margin: 0 }}>이번 경기 요청</h2>
+          <button style={{ flex: 'none' }} onClick={() => setOcr(true)} disabled={!squad.length}>사진으로 채우기</button>
+        </div>
         <p className="small mute" style={{ margin: '0 0 8px' }}>
           종이 명단을 위에서부터 보며 응원석, 가족석, 비고만 입력합니다. 0은 비워두면 됩니다. Enter를 누르면 다음 칸으로 이동합니다.
         </p>
@@ -114,6 +141,12 @@ export function RosterTab(c: Ctx) {
           {dirty.length ? `저장 (${dirty.length}명)` : '저장됨'}
         </button>
       </div>
+
+      {ocr && (
+        <Suspense fallback={<div className="ocr-overlay"><p style={{ padding: 24 }}>불러오는 중…</p></div>}>
+          <OcrModal names={squad.map((p) => p.name)} onApply={applyOcr} onClose={() => setOcr(false)} />
+        </Suspense>
+      )}
 
       <details className="card">
         <summary><b>선수단 명단 관리</b></summary>

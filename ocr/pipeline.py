@@ -76,7 +76,8 @@ def find_rows(gray):
     bounds = a + dd * np.arange(ROWS + 1)
     resid = np.abs(np.array(ys) - (a + dd * np.array(ks)))
     top_ok = 0 in ks
-    info = {'ok': bool(top_ok and resid.max() < 0.25 * dd), 'lines': len(lines), 'matched': len(ks),
+    n_rows = int(round((run[-1] - run[0]) / dd))  # 머리글 아래부터 표 끝까지 줄 수
+    info = {'ok': bool(top_ok and resid.max() < 0.25 * dd), 'rows_detected': n_rows, 'lines': len(lines), 'matched': len(ks),
             'pitch': float(dd), 'max_resid': float(resid.max()), 'top_found': bool(top_ok)}
     if not top_ok:
         info['reason'] = '1번 줄 위 선이 32칸 위에 없음 (모서리 확인 필요)'
@@ -158,12 +159,37 @@ def digit_boxes(cell):
     return merged, soft
 
 
+def area_resize(a, nw, nh):
+    """면적 평균 축소/확대 (앱의 TypeScript 구현과 같은 계산)"""
+    h, w = a.shape
+    out = np.zeros((nh, nw), np.float32)
+    sx, sy = w / nw, h / nh
+    for oy in range(nh):
+        y0, y1 = oy * sy, (oy + 1) * sy
+        for ox in range(nw):
+            x0, x1 = ox * sx, (ox + 1) * sx
+            acc = 0.0
+            area = 0.0
+            for yy in range(int(np.floor(y0)), int(np.ceil(y1))):
+                wy = min(y1, yy + 1) - max(y0, yy)
+                if wy <= 0:
+                    continue
+                for xx in range(int(np.floor(x0)), int(np.ceil(x1))):
+                    wx = min(x1, xx + 1) - max(x0, xx)
+                    if wx <= 0:
+                        continue
+                    acc += a[min(yy, h - 1), min(xx, w - 1)] * wx * wy
+                    area += wx * wy
+            out[oy, ox] = acc / area if area else 0
+    return out
+
+
 def norm_digit(ink, box):
     x, y, w, h = box
     crop = ink[y:y + h, x:x + w].astype(np.float32)
     s = min((DIG_W - 2) / w, (DIG_H - 2) / h)
     nw, nh = max(1, int(round(w * s))), max(1, int(round(h * s)))
-    crop = cv2.resize(crop, (nw, nh), interpolation=cv2.INTER_AREA)
+    crop = area_resize(crop, nw, nh)
     out = np.zeros((DIG_H, DIG_W), np.float32)
     ox, oy = (DIG_W - nw) // 2, (DIG_H - nh) // 2
     out[oy:oy + nh, ox:ox + nw] = crop
