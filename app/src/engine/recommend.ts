@@ -5,8 +5,9 @@
 import { type Venue, frontKey, centerDist } from './venue';
 import { type Block, cutBlock, spanDistance } from './blocks';
 
-export type Condition = 'A' | 'B' | 'C' | 'D'; // D: 일행별 연석이되 일행끼리 바로 옆에 붙지 않게 (DL-039)
-// A: 일행별 연석 (기본) / B: 일행별 연석 + 일행끼리 가깝게 / C: 전체 인원 하나의 연석
+export type Condition = 'A' | 'B' | 'C' | 'D';
+// 일행끼리 자리 (DL-040). 각 일행은 항상 연석
+// C 붙여서: 전체 인원 하나의 연석 / B 가깝게: 일행끼리 가까운 순 / A 상관없음(기본): 일행 간 거리는 보지 않음 / D 따로: 같은 열에서 바로 옆 금지
 
 export interface PartyRequest {
   groups: number[]; // 예: [4, 2]
@@ -185,7 +186,7 @@ function compare(req: PartyRequest) {
     (req.front ? a.frontRow - b.frontRow : 0) ||
     a.waste - b.waste ||
     b.fragmentation - a.fragmentation ||
-    a.proximity - b.proximity;
+    (req.condition === 'A' ? 0 : a.proximity - b.proximity);
 }
 
 const sig = (c: Candidate) =>

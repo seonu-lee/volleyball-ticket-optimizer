@@ -9,10 +9,11 @@ import { formatSeats } from '../engine/parser';
 import type { MatchData, MatchRequest } from '../data/types';
 
 const COND: { v: Condition; label: string }[] = [
-  { v: 'A', label: '일행별 연석' },
-  { v: 'B', label: '일행끼리 가깝게' },
-  { v: 'C', label: '전체 연석' },
-  { v: 'D', label: '일행끼리 따로' },
+  // 일행끼리 자리: 붙어 있는 정도 순서 (DL-040)
+  { v: 'C', label: '붙여서' },
+  { v: 'B', label: '가깝게' },
+  { v: 'A', label: '상관없음' },
+  { v: 'D', label: '따로' },
 ];
 
 export function Distribute(c: Ctx) {
@@ -268,11 +269,16 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
             합계 {total}명{partial ? ` (이미 받은 ${allocated.length}석 포함 ${total + allocated.length}명)` : ''}
             {(partial ? total + allocated.length : total) !== req.cheer_requested ? <span className="err"> (명단 {req.cheer_requested}명과 다름)</span> : null}
           </div>
-          <div className="seg" role="group" aria-label="연석 조건">
-            {COND.map((x) => (
-              <button key={x.v} aria-pressed={cond === x.v} onClick={() => { setCond(x.v); setRes(null); }}>{x.label}</button>
-            ))}
-          </div>
+          {groups.length > 1 && (
+            <>
+              <label className="small mute">일행끼리 자리 (각 일행은 항상 연석)</label>
+              <div className="seg seg4" role="group" aria-label="일행끼리 자리">
+                {COND.map((x) => (
+                  <button key={x.v} aria-pressed={cond === x.v} onClick={() => { setCond(x.v); setRes(null); }}>{x.label}</button>
+                ))}
+              </div>
+            </>
+          )}
           <label className="row small" style={{ gap: 8 }}>
             <input type="checkbox" checked={front} onChange={(e) => { setFront(e.target.checked); setRes(null); }} style={{ width: 22, minHeight: 22, flex: 'none' }} />
             <span>앞자리 요청</span>

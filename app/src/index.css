@@ -58,6 +58,7 @@ h2 { font-size: 20px; } h3 { font-size: 16px; }
 .chip.DONE { border-color: var(--ok); background: var(--ok); color: #fff; }
 .chip.NO_SHOW, .chip.CANCELLED { opacity: .6; text-decoration: line-through; }
 .seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
+.seg.seg4 { grid-template-columns: repeat(4, 1fr); }
 .seg button { flex: 1; padding: 0 6px; font-size: 14px; }
 .seg button[aria-pressed='true'] { background: var(--brand); color: #fff; border-color: var(--brand); }
 .list { display: grid; gap: 6px; }
