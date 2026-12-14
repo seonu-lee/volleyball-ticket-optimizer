@@ -24,7 +24,7 @@ export function Distribute(c: Ctx) {
     const order = { ARRIVED: 0, EXPECTED: 1, ALLOCATED: 2, NO_SHOW: 3, CANCELLED: 4 };
     return data.requests
       .filter((r) => !q || (nameOf(data, r.personnel_id)?.name ?? '').includes(q.trim()))
-      .sort((a, b) => Number(none(a)) - Number(none(b)) || order[a.status] - order[b.status]);
+      .sort((a, b) => Number(none(a)) - Number(none(b)) || order[a.status] - order[b.status] || a.personnel_id.localeCompare(b.personnel_id) || (a.source === 'ROSTER' ? -1 : 1));
   }, [data, q]);
 
   const req = data.requests.find((r) => r.id === sel);
@@ -220,6 +220,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
             {req.status === 'EXPECTED' && (
               <button onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'NO_SHOW' }), '미방문 처리했습니다')}>미방문 처리</button>
             )}
+            {req.source === 'ONSITE' && allocated.length === 0 && <DeleteReq c={c} id={req.id} />}
             {req.status === 'NO_SHOW' && (
               <button onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'EXPECTED' }), '미도착 상태로 되돌렸습니다')}>미방문 취소</button>
             )}
@@ -343,11 +344,28 @@ function ExtraRequest({ c, req }: { c: Ctx; req: MatchRequest }) {
   const p = nameOf(c.data, req.personnel_id);
   const g = parseGroups(t);
   const famN = Number(fam) || 0;
+  const extras = c.data.requests.filter((r) => r.personnel_id === req.personnel_id && r.source === 'ONSITE');
+  const list = extras.length > 0 && (
+    <div className="card list">
+      <h3>이 사람의 추가 요청 {extras.length}건</h3>
+      {extras.map((x) => (
+        <div key={x.id} className="row" style={{ flexWrap: 'nowrap' }}>
+          <span className="small" style={{ flex: '1 1 auto' }}>
+            응원 {x.cheer_requested}석 ({fmtGroups(x.expected_groups)}){x.family_requested ? ` / 가족 ${x.family_requested}` : ''} / {STATUS[x.status]}
+          </span>
+          <DeleteReq c={c} id={x.id} disabled={x.status === 'ALLOCATED'} />
+        </div>
+      ))}
+    </div>
+  );
   if (!open)
     return (
-      <button className="big" style={{ marginBottom: 4 }} onClick={() => setOpen(true)}>
-        + 명단 외 추가 요청
-      </button>
+      <>
+        {list}
+        <button className="big" style={{ marginBottom: 4 }} onClick={() => setOpen(true)}>
+          + 명단 외 추가 요청
+        </button>
+      </>
     );
   return (
     <div className="card list">
@@ -375,5 +393,18 @@ function ExtraRequest({ c, req }: { c: Ctx; req: MatchRequest }) {
         </button>
       </div>
     </div>
+  );
+}
+
+function DeleteReq({ c, id, disabled }: { c: Ctx; id: string; disabled?: boolean }) {
+  const [armed, setArmed] = useState(false);
+  return (
+    <button
+      className={`mini ${armed ? 'danger' : ''}`}
+      disabled={disabled}
+      onClick={() => (armed ? (setArmed(false), c.run(() => c.repo.deleteRequest(c.data.match.id, id), '요청을 삭제했습니다')) : setArmed(true))}
+    >
+      {armed ? '삭제 확인' : '삭제'}
+    </button>
   );
 }

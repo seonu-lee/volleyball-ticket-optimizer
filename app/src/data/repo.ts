@@ -30,6 +30,8 @@ export interface Repo {
   /** 인원 영구 삭제. 경기 기록(요청)이 남아 있는 인원은 지우지 않고 이름을 돌려준다 */
   deletePersonnel(ids: string[]): Promise<{ deleted: number; kept: string[] }>;
   updateRequest(id: string, patch: Partial<MatchRequest>): Promise<void>;
+  /** 잘못 만든 요청 삭제 (배부나 가족석 입장 기록이 없을 때만) */
+  deleteRequest(matchId: string, id: string): Promise<void>;
   allocate(matchId: string, requestId: string, groups: AllocateGroup[]): Promise<void>;
   cancelAllocation(matchId: string, requestId: string): Promise<void>;
   addExtraIssue(matchId: string, qty: number, blocks: string, reason: 'DEMAND' | 'FRAGMENTATION'): Promise<void>;
@@ -249,6 +251,13 @@ export class LocalRepo implements Repo {
       this.s.requests.push(req);
       this.log(matchId, 'request', req.id, 'create', r);
     }
+    this.save();
+  }
+  async deleteRequest(matchId: string, id: string) {
+    if (this.s.groups.some((g) => g.request_id === id) || this.s.familyEntries.some((f) => f.request_id === id))
+      throw new Error('배부나 가족석 입장 기록이 있는 요청은 삭제할 수 없습니다. 배부 취소 후 다시 시도하세요');
+    this.s.requests = this.s.requests.filter((r) => r.id !== id);
+    this.log(matchId, 'request', id, 'delete');
     this.save();
   }
   async updateRequest(id: string, patch: Partial<MatchRequest>) {

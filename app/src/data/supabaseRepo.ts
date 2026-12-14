@@ -195,6 +195,16 @@ export class SupabaseRepo implements Repo {
     check(await this.sb.from('match_requests').insert(rows));
     await this.audit(matchId, 'request', '-', 'create', { count: reqs.length });
   }
+  async deleteRequest(matchId: string, id: string) {
+    const [g, f] = await Promise.all([
+      this.sb.from('request_groups').select('id').eq('request_id', id).limit(1),
+      this.sb.from('family_entries').select('id').eq('request_id', id).limit(1),
+    ]);
+    if ((check(g) as unknown[]).length || (check(f) as unknown[]).length)
+      throw new Error('배부나 가족석 입장 기록이 있는 요청은 삭제할 수 없습니다. 배부 취소 후 다시 시도하세요');
+    check(await this.sb.from('match_requests').delete().eq('id', id));
+    await this.audit(matchId, 'request', id, 'delete');
+  }
   async updateRequest(id: string, patch: Partial<MatchRequest>) {
     const p = { ...patch };
     if (p.status === 'ARRIVED') p.arrived_at = p.arrived_at ?? new Date().toISOString();
