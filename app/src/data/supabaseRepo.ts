@@ -229,10 +229,27 @@ export class SupabaseRepo implements Repo {
   }
   async addFamilyEntry(matchId: string, requestId: string, count: number) {
     check(await this.sb.from('family_entries').insert({ request_id: requestId, entered_count: count }));
+    // 가족석만 요청한 사람은 입장하면 완료 처리
+    check(
+      await this.sb
+        .from('match_requests')
+        .update({ status: 'ALLOCATED', arrived_at: new Date().toISOString() })
+        .eq('id', requestId)
+        .eq('cheer_requested', 0)
+        .eq('status', 'EXPECTED')
+        .is('actual_groups', null),
+    );
     await this.audit(matchId, 'family', requestId, 'enter', { count });
   }
   async deleteFamilyEntry(matchId: string, entryId: string) {
+    const e = check(await this.sb.from('family_entries').select('request_id').eq('id', entryId).single()) as { request_id: string };
     check(await this.sb.from('family_entries').delete().eq('id', entryId));
+    const [left, grp] = await Promise.all([
+      this.sb.from('family_entries').select('id').eq('request_id', e.request_id).limit(1),
+      this.sb.from('request_groups').select('id').eq('request_id', e.request_id).limit(1),
+    ]);
+    if (!(check(left) as unknown[]).length && !(check(grp) as unknown[]).length)
+      check(await this.sb.from('match_requests').update({ status: 'EXPECTED' }).eq('id', e.request_id).eq('cheer_requested', 0).eq('status', 'ALLOCATED'));
     await this.audit(matchId, 'family', entryId, 'delete');
   }
   async closeMatch(matchId: string, physicalRemaining: number) {

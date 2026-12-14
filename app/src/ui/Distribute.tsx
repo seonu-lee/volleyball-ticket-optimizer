@@ -49,7 +49,7 @@ export function Distribute(c: Ctx) {
                   {r.actual_groups ? ` / 실제 ${fmtGroups(r.actual_groups)}` : ''}
                 </span>
               </span>
-              <span className={`chip ${none(r) ? 'NONE' : r.status}`}>{none(r) ? '요청 없음' : STATUS[r.status]}</span>
+              <span className={`chip ${none(r) ? 'NONE' : r.status}`}>{none(r) ? '요청 없음' : statusLabel(r, data.familyEntries.some((f) => f.request_id === r.id))}</span>
             </button>
           );
         })}
@@ -64,6 +64,11 @@ export function Distribute(c: Ctx) {
 
 /** 명단에는 있지만 이번 경기 요청이 없는 사람 (현장에서 요청하면 그대로 배부 가능) */
 const none = (r: MatchRequest) => r.source === 'ROSTER' && r.status === 'EXPECTED' && r.cheer_requested === 0 && r.family_requested === 0;
+
+/** 가족석만 요청한 사람은 "입장 완료"로 보여준다 */
+export const familyOnlyDone = (r: MatchRequest, entered: boolean) =>
+  r.cheer_requested === 0 && !(r.actual_groups ?? []).length && (r.status === 'ALLOCATED' || (r.status === 'EXPECTED' && entered));
+export const statusLabel = (r: MatchRequest, entered = false) => (familyOnlyDone(r, entered) ? '입장 완료' : STATUS[r.status]);
 
 export const STATUS: Record<MatchRequest['status'], string> = {
   EXPECTED: '미도착',
@@ -176,7 +181,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
             {p?.name} <span className="mute small">{p?.role}</span>
             {req.source === 'ONSITE' && <span className="chip" style={{ marginLeft: 6 }}>{req.note.includes('추가 요청') ? '추가 요청' : '현장'}</span>}
           </h2>
-          <span className={`chip ${req.status}`} style={{ flex: 'none' }}>{STATUS[req.status]}</span>
+          <span className={`chip ${req.status}`} style={{ flex: 'none' }}>{statusLabel(req, data.familyEntries.some((f) => f.request_id === req.id))}</span>
         </div>
         <p className="small mute" style={{ margin: 0 }}>
           응원석 {req.cheer_requested} / 가족석 {req.family_requested} / 명단 구성 {fmtGroups(req.expected_groups)}
@@ -199,7 +204,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
           {partial && <p className="err small">{fmtGroups(remaining)}명은 아직 좌석 미배정 상태입니다. 아래에서 연석 추천을 누르세요. 티켓이 부족하면 추가발권 후 다시 진행합니다.</p>}
         </div>
       )}
-      {req.status !== 'ALLOCATED' && (
+      {(req.status !== 'ALLOCATED' || familyOnlyDone(req, true)) && (
         <div className="card list">
           <label className="small mute">실제 방문 인원 (일행이 나뉘면 4+2처럼 입력)</label>
           <input inputMode="numeric" value={groupsText} onChange={(e) => { setGroupsText(e.target.value); setRes(null); }} placeholder="예: 4+2" />

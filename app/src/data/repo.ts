@@ -324,11 +324,21 @@ export class LocalRepo implements Repo {
   }
   async addFamilyEntry(matchId: string, requestId: string, count: number) {
     this.s.familyEntries.push({ id: uid(), request_id: requestId, entered_count: count, entered_at: now() });
+    // 가족석만 요청한 사람은 입장하면 완료 처리 (응원석이 있는 사람의 상태는 응원석 배부 기준)
+    const r = this.s.requests.find((x) => x.id === requestId);
+    if (r && r.cheer_requested === 0 && !(r.actual_groups ?? []).length && r.status === 'EXPECTED') {
+      r.status = 'ALLOCATED';
+      r.arrived_at = r.arrived_at ?? now();
+    }
     this.log(matchId, 'family', requestId, 'enter', { count });
     this.save();
   }
   async deleteFamilyEntry(matchId: string, entryId: string) {
+    const e = this.s.familyEntries.find((f) => f.id === entryId);
     this.s.familyEntries = this.s.familyEntries.filter((f) => f.id !== entryId);
+    const r = e && this.s.requests.find((x) => x.id === e.request_id);
+    if (r && r.cheer_requested === 0 && r.status === 'ALLOCATED' && !this.s.familyEntries.some((f) => f.request_id === r.id) && !this.s.groups.some((g) => g.request_id === r.id))
+      r.status = 'EXPECTED';
     this.log(matchId, 'family', entryId, 'delete');
     this.save();
   }
