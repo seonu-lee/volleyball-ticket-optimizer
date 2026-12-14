@@ -133,11 +133,27 @@ export class SupabaseRepo implements Repo {
     await this.audit(null, 'personnel', id, 'update', patch);
   }
   async deletePersonnel(ids: string[]) {
-    const used = check(await this.sb.from('match_requests').select('personnel_id').in('personnel_id', ids)) as { personnel_id: string }[];
-    const usedSet = new Set(used.map((u) => u.personnel_id));
-    const del = ids.filter((id) => !usedSet.has(id));
-    if (del.length) check(await this.sb.from('personnel').delete().in('id', del));
-    const keptRows = usedSet.size ? (check(await this.sb.from('personnel').select('name').in('id', [...usedSet])) as { name: string }[]) : [];
+    // 빈 요청(응원/가족 0, 명단 경로, 배부/가족 입장 기록 없음)은 함께 지운다. 실제 기록이 있는 사람만 남긴다
+    const reqs = check(
+      await this.sb.from('match_requests').select('id, personnel_id, cheer_requested, family_requested, source').in('personnel_id', ids),
+    ) as { id: string; personnel_id: string; cheer_requested: number; family_requested: number; source: string }[];
+    const reqIds = reqs.map((r) => r.id);
+    const [g, f] = reqIds.length
+      ? await Promise.all([
+          this.sb.from('request_groups').select('request_id').in('request_id', reqIds),
+          this.sb.from('family_entries').select('request_id').in('request_id', reqIds),
+        ])
+      : [{ data: [], error: null }, { data: [], error: null }];
+    const busy = new Set([...(check(g) as { request_id: string }[]), ...(check(f) as { request_id: string }[])].map((x) => x.request_id));
+    const real = new Set(
+      reqs.filter((r) => r.cheer_requested !== 0 || r.family_requested !== 0 || r.source !== 'ROSTER' || busy.has(r.id)).map((r) => r.personnel_id),
+    );
+    const del = ids.filter((id) => !real.has(id));
+    if (del.length) {
+      check(await this.sb.from('match_requests').delete().in('personnel_id', del));
+      check(await this.sb.from('personnel').delete().in('id', del));
+    }
+    const keptRows = real.size ? (check(await this.sb.from('personnel').select('name').in('id', [...real])) as { name: string }[]) : [];
     await this.audit(null, 'personnel', del.join(','), 'delete', { deleted: del.length });
     return { deleted: del.length, kept: keptRows.map((r) => r.name) };
   }

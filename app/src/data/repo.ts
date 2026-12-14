@@ -207,14 +207,19 @@ export class LocalRepo implements Repo {
     this.save();
   }
   async deletePersonnel(ids: string[]) {
-    const used = new Set(this.s.requests.map((r) => r.personnel_id));
-    const kept = this.s.personnel.filter((p) => ids.includes(p.id) && used.has(p.id)).map((p) => p.name);
-    const before = this.s.personnel.length;
-    this.s.personnel = this.s.personnel.filter((p) => !ids.includes(p.id) || used.has(p.id));
-    const deleted = before - this.s.personnel.length;
-    this.log(null, 'personnel', ids.join(','), 'delete', { deleted, kept });
+    // 빈 요청(응원/가족 0, 명단 경로, 배부/가족 입장 기록 없음)은 함께 지운다. 실제 기록이 있는 사람만 남긴다
+    const groupsByReq = new Set(this.s.groups.map((g) => g.request_id));
+    const famByReq = new Set(this.s.familyEntries.map((f) => f.request_id));
+    const isEmpty = (r: MatchRequest) =>
+      r.cheer_requested === 0 && r.family_requested === 0 && r.source === 'ROSTER' && !groupsByReq.has(r.id) && !famByReq.has(r.id);
+    const real = new Set(this.s.requests.filter((r) => ids.includes(r.personnel_id) && !isEmpty(r)).map((r) => r.personnel_id));
+    const del = ids.filter((id) => !real.has(id));
+    this.s.requests = this.s.requests.filter((r) => !del.includes(r.personnel_id));
+    const kept = this.s.personnel.filter((p) => real.has(p.id)).map((p) => p.name);
+    this.s.personnel = this.s.personnel.filter((p) => !del.includes(p.id));
+    this.log(null, 'personnel', del.join(','), 'delete', { deleted: del.length, kept });
     this.save();
-    return { deleted, kept };
+    return { deleted: del.length, kept };
   }
   async setSquadOrder(list: { name: string; role: string }[]) {
     const keep = new Set<string>();
