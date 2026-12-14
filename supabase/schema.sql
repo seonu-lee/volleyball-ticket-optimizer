@@ -227,3 +227,13 @@ revoke execute on function close_match(uuid,int) from anon, public;
 grant execute on function allocate_seats(uuid,uuid,jsonb) to authenticated;
 grant execute on function cancel_allocation(uuid,uuid) to authenticated;
 grant execute on function close_match(uuid,int) to authenticated;
+
+-- ---------------------------------------------------------------
+-- 일시정지 방지: GitHub Actions가 사흘마다 호출 (데이터는 반환하지 않음)
+-- ---------------------------------------------------------------
+create or replace function keepalive()
+returns int language sql security definer set search_path = public as $$
+  select (count(*) >= 0)::int from matches;
+$$;
+revoke execute on function keepalive() from public;
+grant execute on function keepalive() to anon, authenticated;
