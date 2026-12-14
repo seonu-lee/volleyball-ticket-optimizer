@@ -180,3 +180,23 @@ describe('같은 일행 추가 방문: 기존 좌석 옆으로', () => {
     expect(r.candidates[0].reasons[0]).toBe('기존 좌석 바로 옆');
   });
 });
+
+describe('일행끼리 따로 (D)', () => {
+  it('같은 열에서 일행끼리 바로 옆에 붙이지 않는다', () => {
+    const b = blocksOf('C1 5열 1-6\nC1 7열 1-4');
+    const a = recommend(V, b, { groups: [4, 2], condition: 'A' }, []);
+    const d = recommend(V, b, { groups: [4, 2], condition: 'D' }, []);
+    const adj = (c: (typeof d.candidates)[number]) => {
+      const [x, y] = [c.pieces.find((p) => p.unit === 0)!, c.pieces.find((p) => p.unit === 1)!];
+      return x.row === y.row && (x.end + 1 === y.start || y.end + 1 === x.start);
+    };
+    expect(a.candidates.some(adj)).toBe(true);
+    expect(d.candidates.length).toBeGreaterThan(0);
+    expect(d.candidates.some(adj)).toBe(false);
+  });
+  it('따로 앉을 자리가 없으면 안내한다', () => {
+    const d = recommend(V, blocksOf('C1 5열 1-6'), { groups: [4, 2], condition: 'D' }, []);
+    expect(d.candidates).toHaveLength(0);
+    expect(d.shortage?.note).toContain('떨어져 앉을 수 있는 자리가 없습니다');
+  });
+});

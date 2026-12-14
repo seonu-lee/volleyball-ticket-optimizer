@@ -12,6 +12,7 @@ const COND: { v: Condition; label: string }[] = [
   { v: 'A', label: '일행별 연석' },
   { v: 'B', label: '일행끼리 가깝게' },
   { v: 'C', label: '전체 연석' },
+  { v: 'D', label: '일행끼리 따로' },
 ];
 
 export function Distribute(c: Ctx) {

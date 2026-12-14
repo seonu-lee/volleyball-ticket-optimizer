@@ -5,7 +5,7 @@
 import { type Venue, frontKey, centerDist } from './venue';
 import { type Block, cutBlock, spanDistance } from './blocks';
 
-export type Condition = 'A' | 'B' | 'C';
+export type Condition = 'A' | 'B' | 'C' | 'D'; // D: 일행별 연석이되 일행끼리 바로 옆에 붙지 않게 (DL-039)
 // A: 일행별 연석 (기본) / B: 일행별 연석 + 일행끼리 가깝게 / C: 전체 인원 하나의 연석
 
 export interface PartyRequest {
@@ -18,6 +18,10 @@ export interface PartyRequest {
 
 type Span = { section: string; row: number; start: number; end: number };
 /** 이미 받은 좌석과의 최소 거리 (0 = 바로 옆) */
+/** 다른 일행끼리 같은 열에서 바로 옆에 붙어 있는지 */
+const touching = (venue: Venue, c: Candidate) =>
+  c.pieces.some((a, i) => c.pieces.some((b, j) => j > i && a.unit !== b.unit && a.row === b.row && spanDistance(venue, a, b) === 0));
+
 const nearDist = (venue: Venue, ps: Span[], near: Span[]) => {
   let d = Infinity;
   for (const p of ps) for (const q of near) d = Math.min(d, spanDistance(venue, p, q));
@@ -326,6 +330,7 @@ function describe(c: Candidate, req: PartyRequest): string[] {
         : `미도착 ${pf.totalGroups}팀 중 ${pf.groups}팀(${pf.people}/${pf.totalPeople}명) 연석 가능`,
     );
   }
+  if (req.condition === 'D' && c.unitSizes.length > 1) r.push('일행끼리 붙지 않게 따로 배치');
   if (req.condition === 'B' && c.unitSizes.length > 1) {
     r.push(c.proximity <= 2 ? '일행 간 바로 옆 또는 앞뒤 배치' : `일행 간 거리 점수 ${c.proximity}`);
   }
@@ -353,6 +358,7 @@ export function recommend(
   const finish = (cands: Candidate[]) => {
     const seen = new Set<string>();
     if (req.near?.length) for (const c of cands) c.near = nearDist(venue, c.pieces, req.near);
+    if (req.condition === 'D') cands = cands.filter((c) => !touching(venue, c));
     return cands
       .sort(compare(req))
       .filter((c) => {
@@ -390,8 +396,9 @@ export function recommend(
 
   // 2) 앞자리 요청이면 앞쪽 열에서 먼저 찾는다
   let cands: Candidate[] = [];
-  if (req.front) cands = searchContiguous(venue, blocks, units, req, pending, true);
-  if (!cands.length) cands = searchContiguous(venue, blocks, units, req, pending, false);
+  const apart = (xs: Candidate[]) => (req.condition === 'D' ? xs.filter((c) => !touching(venue, c)) : xs);
+  if (req.front) cands = apart(searchContiguous(venue, blocks, units, req, pending, true));
+  if (!cands.length) cands = apart(searchContiguous(venue, blocks, units, req, pending, false));
   if (cands.length && req.front) {
     // 앞자리 요청: 같은 구역에서 "가장 앞" 후보와 "가장 중앙" 후보를 모두 보여준다
     const byFront = [...cands].sort(
@@ -425,6 +432,12 @@ export function recommend(
   // 3) 연석 불가: 분할 대안 + 연석 블록 추가발권 대안
   const split = finish(greedyWithSplit(venue, blocks, units, req, pending));
   const biggest = Math.max(...units);
+  if (req.condition === 'D' && !split.length)
+    return {
+      status: 'SPLIT',
+      candidates: [],
+      shortage: { cause: 'FRAGMENTATION', need: 0, options: [], note: '일행끼리 떨어져 앉을 수 있는 자리가 없습니다. 다른 연석 조건을 선택하세요' },
+    };
   return {
     status: 'SPLIT',
     candidates: split,

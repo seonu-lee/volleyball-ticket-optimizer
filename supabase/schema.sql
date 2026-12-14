@@ -57,7 +57,7 @@ create table if not exists match_requests (
   family_requested int not null default 0,
   note text not null default '',
   source text not null default 'ROSTER' check (source in ('ROSTER','ONSITE')),
-  condition text not null default 'A' check (condition in ('A','B','C')),
+  condition text not null default 'A' check (condition in ('A','B','C','D')), -- D: 일행끼리 따로 (DL-039)
   front_requested boolean not null default false,
   expected_groups int[] not null default '{}',
   actual_groups int[],
