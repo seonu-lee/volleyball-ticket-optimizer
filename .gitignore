@@ -3,3 +3,6 @@ dist
 .env
 .env.*
 .DS_Store
+ocr/gt_*.py
+ocr/real/
+__pycache__/
