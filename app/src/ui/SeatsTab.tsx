@@ -59,7 +59,7 @@ export function SeatsTab(c: Ctx) {
           {parsed?.errors.length ? '오류를 고쳐야 등록 가능' : `${parsed?.seats.length ?? 0}석 등록`}
         </button>
         {target === 'INITIAL' && openIssues.length === 0 && (
-          <p className="small mute" style={{ margin: 0 }}>추가발권 좌석은 배부 화면에서 추가발권 요청을 기록한 뒤 여기서 등록해.</p>
+          <p className="small mute" style={{ margin: 0 }}>추가발권 좌석은 현황 탭(또는 배부 중 부족 알림)에서 추가발권 요청을 기록한 뒤, 위에서 그 추가발권을 골라 등록해.</p>
         )}
       </div>
       <div className="card">
