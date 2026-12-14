@@ -1,0 +1,240 @@
+// 저장소 인터페이스. LocalRepo(폰 브라우저)와 SupabaseRepo(클라우드 DB)가 같은 메서드를 구현한다.
+import type { SeatRef } from '../engine/parser';
+import { parseComposition } from '../engine/parser';
+import type {
+  Allocation, AuditLog, ExtraIssue, FamilyEntry, InventoryCount, Match, MatchData, MatchRequest,
+  NewRequest, Personnel, RecommendationLog, RequestGroup, Ticket, TicketStatus,
+} from './types';
+
+export interface AllocateGroup {
+  size: number;
+  seq: number;
+  ticketIds: string[];
+}
+
+export interface Repo {
+  kind: 'local' | 'supabase';
+  listMatches(): Promise<Match[]>;
+  createMatch(date: string, opponent: string): Promise<Match>;
+  loadMatch(id: string): Promise<MatchData>;
+  addTickets(matchId: string, seats: SeatRef[], source: 'INITIAL' | 'EXTRA', extraIssueId?: string | null): Promise<void>;
+  setTicketStatus(matchId: string, ids: string[], status: TicketStatus): Promise<void>;
+  addRequests(matchId: string, reqs: NewRequest[]): Promise<void>;
+  updateRequest(id: string, patch: Partial<MatchRequest>): Promise<void>;
+  allocate(matchId: string, requestId: string, groups: AllocateGroup[]): Promise<void>;
+  cancelAllocation(matchId: string, requestId: string): Promise<void>;
+  addExtraIssue(matchId: string, qty: number, blocks: string, reason: 'DEMAND' | 'FRAGMENTATION'): Promise<void>;
+  receiveExtra(matchId: string, issueId: string, seats: SeatRef[]): Promise<void>;
+  addFamilyEntry(matchId: string, requestId: string, count: number): Promise<void>;
+  closeMatch(matchId: string, physicalRemaining: number): Promise<void>;
+  logRecommendation(log: Omit<RecommendationLog, 'id' | 'created_at'>): Promise<void>;
+  exportAll(): Promise<unknown>;
+}
+
+export const uid = () => crypto.randomUUID();
+export const now = () => new Date().toISOString();
+
+export function buildRequest(matchId: string, personnelId: string, r: NewRequest): MatchRequest {
+  const comp = parseComposition(r.note, r.cheer);
+  return {
+    id: uid(),
+    match_id: matchId,
+    personnel_id: personnelId,
+    cheer_requested: r.cheer,
+    family_requested: r.family,
+    note: r.note,
+    source: r.source,
+    condition: 'A',
+    front_requested: /앞/.test(r.note),
+    expected_groups: comp ?? (r.cheer > 0 ? [r.cheer] : []),
+    actual_groups: null,
+    status: r.source === 'ONSITE' ? 'ARRIVED' : 'EXPECTED',
+    arrived_at: r.source === 'ONSITE' ? now() : null,
+  };
+}
+
+// ---------------------------------------------------------------
+// LocalRepo: 폰 브라우저(localStorage)에 전체를 저장. Supabase 연결 전 임시 사용.
+// ---------------------------------------------------------------
+interface Store {
+  matches: Match[];
+  tickets: Ticket[];
+  personnel: Personnel[];
+  requests: MatchRequest[];
+  groups: RequestGroup[];
+  allocations: Allocation[];
+  extraIssues: ExtraIssue[];
+  familyEntries: FamilyEntry[];
+  inventoryCounts: InventoryCount[];
+  recLogs: RecommendationLog[];
+  audit: AuditLog[];
+}
+
+const KEY = 'vto:v1';
+const empty = (): Store => ({
+  matches: [], tickets: [], personnel: [], requests: [], groups: [], allocations: [],
+  extraIssues: [], familyEntries: [], inventoryCounts: [], recLogs: [], audit: [],
+});
+
+export class LocalRepo implements Repo {
+  kind = 'local' as const;
+  private s: Store;
+  constructor() {
+    let s = empty();
+    try {
+      const raw = localStorage.getItem(KEY);
+      if (raw) s = { ...s, ...JSON.parse(raw) };
+    } catch { /* 저장소 없음 */ }
+    this.s = s;
+  }
+  private save() {
+    try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* 용량 초과 등 */ }
+  }
+  private log(match_id: string | null, entity: string, entity_id: string, action: string, detail: unknown = null) {
+    this.s.audit.push({ id: uid(), match_id, entity, entity_id, action, detail, at: now() });
+  }
+
+  async listMatches() {
+    return [...this.s.matches].sort((a, b) => b.match_date.localeCompare(a.match_date));
+  }
+  async createMatch(date: string, opponent: string) {
+    const m: Match = { id: uid(), match_date: date, opponent, status: 'READY', created_at: now() };
+    this.s.matches.push(m);
+    this.log(m.id, 'match', m.id, 'create', { date, opponent });
+    this.save();
+    return m;
+  }
+  async loadMatch(id: string): Promise<MatchData> {
+    const s = this.s;
+    const match = s.matches.find((m) => m.id === id);
+    if (!match) throw new Error('경기를 찾을 수 없음');
+    const requests = s.requests.filter((r) => r.match_id === id);
+    const reqIds = new Set(requests.map((r) => r.id));
+    const pIds = new Set(requests.map((r) => r.personnel_id));
+    return {
+      match,
+      tickets: s.tickets.filter((t) => t.match_id === id),
+      personnel: s.personnel.filter((p) => pIds.has(p.id)),
+      requests,
+      groups: s.groups.filter((g) => reqIds.has(g.request_id)),
+      allocations: s.allocations.filter((a) => a.match_id === id),
+      extraIssues: s.extraIssues.filter((e) => e.match_id === id),
+      familyEntries: s.familyEntries.filter((f) => reqIds.has(f.request_id)),
+      inventoryCount: s.inventoryCounts.find((c) => c.match_id === id) ?? null,
+    };
+  }
+  async addTickets(matchId: string, seats: SeatRef[], source: 'INITIAL' | 'EXTRA', extraIssueId: string | null = null) {
+    const have = new Set(this.s.tickets.filter((t) => t.match_id === matchId).map((t) => `${t.section}-${t.row_no}-${t.seat_no}`));
+    const dup = seats.filter((x) => have.has(`${x.section}-${x.row}-${x.num}`));
+    if (dup.length) throw new Error(`이미 등록된 좌석 ${dup.length}개`);
+    for (const x of seats)
+      this.s.tickets.push({ id: uid(), match_id: matchId, section: x.section, row_no: x.row, seat_no: x.num, source, extra_issue_id: extraIssueId, status: 'AVAILABLE' });
+    this.log(matchId, 'ticket', '-', 'add', { count: seats.length, source });
+    this.save();
+  }
+  async setTicketStatus(matchId: string, ids: string[], status: TicketStatus) {
+    for (const t of this.s.tickets) if (ids.includes(t.id)) {
+      if (t.status === 'ALLOCATED') throw new Error('배부 완료 좌석은 배부 취소로만 바꿀 수 있음');
+      t.status = status;
+    }
+    this.log(matchId, 'ticket', ids.join(','), 'status', { status });
+    this.save();
+  }
+  async addRequests(matchId: string, reqs: NewRequest[]) {
+    for (const r of reqs) {
+      let p = this.s.personnel.find((x) => x.name === r.name && x.role === r.role);
+      if (!p) {
+        p = { id: uid(), name: r.name, role: r.role };
+        this.s.personnel.push(p);
+      }
+      const req = buildRequest(matchId, p.id, r);
+      this.s.requests.push(req);
+      this.log(matchId, 'request', req.id, 'create', r);
+    }
+    this.save();
+  }
+  async updateRequest(id: string, patch: Partial<MatchRequest>) {
+    const r = this.s.requests.find((x) => x.id === id);
+    if (!r) throw new Error('요청 없음');
+    if (patch.status === 'ARRIVED' && !r.arrived_at) patch.arrived_at = now();
+    Object.assign(r, patch);
+    this.log(r.match_id, 'request', id, 'update', patch);
+    this.save();
+  }
+  async allocate(matchId: string, requestId: string, groups: AllocateGroup[]) {
+    // 트랜잭션: 전부 AVAILABLE이어야 한 번에 반영
+    const ids = groups.flatMap((g) => g.ticketIds);
+    const ts = ids.map((id) => this.s.tickets.find((t) => t.id === id));
+    if (ts.some((t) => !t || t.match_id !== matchId || t.status !== 'AVAILABLE'))
+      throw new Error('그 사이 다른 배부로 좌석이 바뀌었음. 다시 추천받아줘');
+    if (new Set(ids).size !== ids.length) throw new Error('같은 좌석이 두 번 들어감');
+    const r = this.s.requests.find((x) => x.id === requestId)!;
+    const at = now();
+    for (const g of groups) {
+      const grp: RequestGroup = { id: uid(), request_id: requestId, size: g.size, seq: g.seq };
+      this.s.groups.push(grp);
+      for (const tid of g.ticketIds) this.s.allocations.push({ id: uid(), match_id: matchId, group_id: grp.id, ticket_id: tid, allocated_at: at, cancelled_at: null });
+    }
+    for (const t of ts) t!.status = 'ALLOCATED';
+    // 실제 구성 인원을 다 받았으면 배부 완료, 일부만 받았으면(티켓 부족) 도착 상태 유지
+    const myGroups = new Set(this.s.groups.filter((g) => g.request_id === requestId).map((g) => g.id));
+    const got = this.s.allocations.filter((a) => myGroups.has(a.group_id) && !a.cancelled_at).length;
+    const want = (r.actual_groups ?? r.expected_groups).reduce((a, b) => a + b, 0);
+    r.status = got >= want ? 'ALLOCATED' : 'ARRIVED';
+    if (!r.arrived_at) r.arrived_at = at;
+    this.log(matchId, 'allocation', requestId, 'allocate', { groups });
+    this.save();
+  }
+  async cancelAllocation(matchId: string, requestId: string) {
+    const gIds = new Set(this.s.groups.filter((g) => g.request_id === requestId).map((g) => g.id));
+    const at = now();
+    for (const a of this.s.allocations) if (gIds.has(a.group_id) && !a.cancelled_at) {
+      a.cancelled_at = at;
+      const t = this.s.tickets.find((x) => x.id === a.ticket_id);
+      if (t) t.status = 'AVAILABLE';
+    }
+    const r = this.s.requests.find((x) => x.id === requestId);
+    if (r) r.status = 'ARRIVED';
+    this.log(matchId, 'allocation', requestId, 'cancel');
+    this.save();
+  }
+  async addExtraIssue(matchId: string, qty: number, blocks: string, reason: 'DEMAND' | 'FRAGMENTATION') {
+    const e: ExtraIssue = { id: uid(), match_id: matchId, requested_qty: qty, requested_blocks: blocks, reason, received_qty: 0, requested_at: now(), received_at: null };
+    this.s.extraIssues.push(e);
+    this.log(matchId, 'extra_issue', e.id, 'request', { qty, blocks, reason });
+    this.save();
+  }
+  async receiveExtra(matchId: string, issueId: string, seats: SeatRef[]) {
+    await this.addTickets(matchId, seats, 'EXTRA', issueId);
+    const e = this.s.extraIssues.find((x) => x.id === issueId);
+    if (e) {
+      e.received_qty += seats.length;
+      e.received_at = now();
+    }
+    this.log(matchId, 'extra_issue', issueId, 'receive', { count: seats.length });
+    this.save();
+  }
+  async addFamilyEntry(matchId: string, requestId: string, count: number) {
+    this.s.familyEntries.push({ id: uid(), request_id: requestId, entered_count: count, entered_at: now() });
+    this.log(matchId, 'family', requestId, 'enter', { count });
+    this.save();
+  }
+  async closeMatch(matchId: string, physicalRemaining: number) {
+    const left = this.s.tickets.filter((t) => t.match_id === matchId && (t.status === 'AVAILABLE' || t.status === 'HELD'));
+    for (const t of left) t.status = 'RETURNED';
+    for (const r of this.s.requests) if (r.match_id === matchId && r.status === 'EXPECTED') r.status = 'NO_SHOW';
+    this.s.inventoryCounts = this.s.inventoryCounts.filter((c) => c.match_id !== matchId);
+    this.s.inventoryCounts.push({ match_id: matchId, physical_remaining: physicalRemaining, system_remaining: left.length, counted_at: now() });
+    const m = this.s.matches.find((x) => x.id === matchId);
+    if (m) m.status = 'CLOSED';
+    this.log(matchId, 'match', matchId, 'close', { physicalRemaining, systemRemaining: left.length });
+    this.save();
+  }
+  async logRecommendation(log: Omit<RecommendationLog, 'id' | 'created_at'>) {
+    this.s.recLogs.push({ ...log, id: uid(), created_at: now() });
+    this.save();
+  }
+  async exportAll() {
+    return this.s;
+  }
+}

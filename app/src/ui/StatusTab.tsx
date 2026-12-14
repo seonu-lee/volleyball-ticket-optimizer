@@ -1,0 +1,129 @@
+// 현황: 재고, 추가발권, 경기 마감(2세트 종료 회수), 엑셀(CSV) 내보내기
+import { useState } from 'react';
+import type { Ctx } from './ctx';
+import { fmtGroups, nameOf } from './ctx';
+import { inventory, ownerMap } from '../data/selectors';
+import { STATUS } from './Distribute';
+
+function download(name: string, rows: (string | number | null)[][]) {
+  const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
+  const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+export function StatusTab(c: Ctx) {
+  const { data } = c;
+  const inv = inventory(data);
+  const [phys, setPhys] = useState('');
+  const closed = data.match.status === 'CLOSED';
+  const tag = `${data.match.match_date}_${data.match.opponent}`;
+
+  const cards: [string, number, boolean?][] = [
+    ['최초 보유', inv.initial],
+    ['추가 확보', inv.extra],
+    ['전체 보유', inv.total],
+    ['배부 완료', inv.allocated],
+    ['배부 가능', inv.available],
+    ['임시 확보', inv.held],
+    ['사용 불가', inv.blocked],
+    ['회수', inv.returned],
+    ['미도착 명단 인원', inv.expectedPeople],
+    ['도착 대기 인원', inv.waitingPeople],
+    ['확정 부족', inv.confirmedShortage, inv.confirmedShortage > 0],
+    ['예상 부족', inv.expectedShortage, inv.expectedShortage > 0],
+  ];
+
+  const exportTickets = () => {
+    const own = ownerMap(data);
+    download(`티켓_${tag}.csv`, [
+      ['구역', '열', '번호', '출처', '상태', '받은 사람'],
+      ...data.tickets.map((t) => [t.section, t.row_no, t.seat_no, t.source === 'INITIAL' ? '최초' : '추가발권', t.status, own.get(t.id) ?? '']),
+    ]);
+  };
+  const exportRequests = () =>
+    download(`요청_${tag}.csv`, [
+      ['이름', '직책', '경로', '명단 응원석', '명단 구성', '실제 구성', '조건', '상태', '도착 시각', '가족석'],
+      ...data.requests.map((r) => {
+        const p = nameOf(data, r.personnel_id);
+        return [p?.name ?? '', p?.role ?? '', r.source === 'ROSTER' ? '명단' : '현장', r.cheer_requested, fmtGroups(r.expected_groups), fmtGroups(r.actual_groups), r.condition, STATUS[r.status], r.arrived_at ?? '', r.family_requested];
+      }),
+    ]);
+
+  return (
+    <div>
+      <div className="card">
+        <h2>재고 현황</h2>
+        <div className="strip" style={{ gridTemplateColumns: 'repeat(3, minmax(0,1fr))' }}>
+          {cards.map(([k, v, alert]) => (
+            <div key={k} className={alert ? 'alert' : ''}><b>{v}</b><small>{k}</small></div>
+          ))}
+        </div>
+        <p className="small mute">확정 부족 = 도착했는데 못 받은 인원 − 배부 가능. 예상 부족은 명단의 미도착 인원이 모두 온다고 볼 때. 둘은 섞지 않아.</p>
+      </div>
+
+      <div className="card">
+        <h2>추가발권</h2>
+        {data.extraIssues.length === 0 && <p className="mute small">요청 기록 없음</p>}
+        {data.extraIssues.map((e, i) => (
+          <div key={e.id} className="small" style={{ borderBottom: '1px solid var(--line)', padding: '6px 0' }}>
+            #{i + 1} 요청 {e.requested_qty}장 ({e.requested_blocks}연석) / {e.reason === 'DEMAND' ? '수요 초과' : '파편화'} / 받음 {e.received_qty}장
+          </div>
+        ))}
+        {!closed && (
+          <ExtraForm c={c} />
+        )}
+        <p className="small mute">받은 좌석은 좌석 탭에서 해당 추가발권을 골라 등록하면 바로 추천 대상에 들어가.</p>
+      </div>
+
+      <div className="card list">
+        <h2>경기 마감 (2세트 종료 회수)</h2>
+        {closed ? (
+          <p>
+            마감됨. 실물 잔여 {data.inventoryCount?.physical_remaining} / 시스템 잔여 {data.inventoryCount?.system_remaining}
+            {data.inventoryCount && data.inventoryCount.physical_remaining !== data.inventoryCount.system_remaining ? <b className="err"> (불일치)</b> : <b className="okc"> (일치)</b>}
+          </p>
+        ) : (
+          <>
+            <p className="small mute" style={{ margin: 0 }}>
+              남은 티켓을 실제로 세어서 입력해. 시스템 잔여({inv.available + inv.held}장)와 비교해서 재고 정확도를 기록하고, 남은 티켓은 회수, 미도착 요청은 미방문으로 처리해.
+            </p>
+            <input inputMode="numeric" placeholder="실물 잔여 장수" value={phys} onChange={(e) => setPhys(e.target.value)} />
+            <button className="danger big" disabled={phys === ''} onClick={() => c.run(() => c.repo.closeMatch(data.match.id, Number(phys)), '경기 마감 완료')}>
+              마감하고 남은 티켓 회수
+            </button>
+          </>
+        )}
+      </div>
+
+      <div className="card list">
+        <h2>엑셀(CSV) 내보내기</h2>
+        <div className="row">
+          <button onClick={exportTickets}>티켓별</button>
+          <button onClick={exportRequests}>요청별</button>
+        </div>
+        <p className="small mute" style={{ margin: 0 }}>저장소: {c.repo.kind === 'supabase' ? '클라우드 DB (Supabase)' : '이 폰 브라우저 (임시)'}</p>
+      </div>
+    </div>
+  );
+}
+
+function ExtraForm({ c }: { c: Ctx }) {
+  const [qty, setQty] = useState('');
+  const [reason, setReason] = useState<'DEMAND' | 'FRAGMENTATION'>('DEMAND');
+  return (
+    <div className="row" style={{ marginTop: 8 }}>
+      <input inputMode="numeric" placeholder="요청 장수" value={qty} onChange={(e) => setQty(e.target.value)} style={{ flex: '1 1 90px' }} />
+      <select value={reason} onChange={(e) => setReason(e.target.value as 'DEMAND')} style={{ flex: '1 1 110px' }}>
+        <option value="DEMAND">수요 초과</option>
+        <option value="FRAGMENTATION">파편화</option>
+      </select>
+      <button disabled={!Number(qty)} onClick={() => c.run(async () => { await c.repo.addExtraIssue(c.data.match.id, Number(qty), qty, reason); setQty(''); }, '추가발권 요청 기록')}>
+        기록
+      </button>
+    </div>
+  );
+}

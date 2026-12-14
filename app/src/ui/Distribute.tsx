@@ -1,0 +1,273 @@
+// 현장 배부 화면: 이름 검색 → 인원/구성 확인 → 추천 → 확정
+import { useMemo, useState } from 'react';
+import type { Ctx } from './ctx';
+import { fmtGroups, nameOf, parseGroups } from './ctx';
+import { blocksOf, pendingGroups, peopleOf, seatsOfRequest } from '../data/selectors';
+import { recommend, type Condition, type RecommendResult } from '../engine/recommend';
+import { SeatMap, LEGEND } from './SeatMap';
+import { formatSeats } from '../engine/parser';
+import type { MatchRequest } from '../data/types';
+
+const COND: { v: Condition; label: string }[] = [
+  { v: 'A', label: '일행별 연석' },
+  { v: 'B', label: '+ 가깝게' },
+  { v: 'C', label: '전체 연석' },
+];
+
+export function Distribute(c: Ctx) {
+  const { data } = c;
+  const [q, setQ] = useState('');
+  const [sel, setSel] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const list = useMemo(() => {
+    const order = { ARRIVED: 0, EXPECTED: 1, ALLOCATED: 2, NO_SHOW: 3, CANCELLED: 4 };
+    return data.requests
+      .filter((r) => r.cheer_requested > 0 || r.source === 'ONSITE')
+      .filter((r) => !q || (nameOf(data, r.personnel_id)?.name ?? '').includes(q.trim()))
+      .sort((a, b) => order[a.status] - order[b.status]);
+  }, [data, q]);
+
+  const req = data.requests.find((r) => r.id === sel);
+  if (req) return <Panel key={req.id} c={c} req={req} back={() => setSel(null)} />;
+
+  return (
+    <div>
+      <div className="card">
+        <input placeholder="이름 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="이름 검색" />
+      </div>
+      <div className="list">
+        {list.map((r) => {
+          const p = nameOf(data, r.personnel_id);
+          return (
+            <button className="item card" style={{ margin: 0 }} key={r.id} onClick={() => setSel(r.id)}>
+              <span>
+                <b>{p?.name}</b> <span className="mute small">{p?.role}</span>
+                <br />
+                <span className="small mute">
+                  명단 {r.cheer_requested}석 ({fmtGroups(r.expected_groups)})
+                  {r.actual_groups ? ` / 실제 ${fmtGroups(r.actual_groups)}` : ''}
+                </span>
+              </span>
+              <span className={`chip ${r.status}`}>{STATUS[r.status]}</span>
+            </button>
+          );
+        })}
+        {!list.length && <p className="mute">명단이 비어 있어. 명단 탭에서 먼저 등록해줘.</p>}
+      </div>
+      <div className="card">
+        {adding ? <OnsiteForm c={c} done={() => setAdding(false)} /> : <button className="big" onClick={() => setAdding(true)}>+ 명단에 없는 사람 현장 추가</button>}
+      </div>
+    </div>
+  );
+}
+
+export const STATUS: Record<MatchRequest['status'], string> = {
+  EXPECTED: '미도착',
+  ARRIVED: '도착',
+  ALLOCATED: '배부 완료',
+  NO_SHOW: '미방문',
+  CANCELLED: '취소',
+};
+
+function OnsiteForm({ c, done }: { c: Ctx; done: () => void }) {
+  const [name, setName] = useState('');
+  const [role, setRole] = useState('');
+  const [groups, setGroups] = useState('');
+  const g = parseGroups(groups);
+  return (
+    <div className="list">
+      <h3>현장 추가</h3>
+      <input placeholder="이름 (누구 지인인지)" value={name} onChange={(e) => setName(e.target.value)} />
+      <input placeholder="직책 (선택)" value={role} onChange={(e) => setRole(e.target.value)} />
+      <input placeholder="인원 구성 예: 4+2" inputMode="numeric" value={groups} onChange={(e) => setGroups(e.target.value)} />
+      <div className="row">
+        <button onClick={done}>닫기</button>
+        <button
+          className="primary"
+          disabled={!name || !g.length}
+          onClick={() =>
+            c.run(async () => {
+              await c.repo.addRequests(c.data.match.id, [
+                { name, role: role || '현장', cheer: g.reduce((a, b) => a + b, 0), family: 0, note: g.join('+'), source: 'ONSITE' },
+              ]);
+              done();
+            }, '현장 요청을 추가했어')
+          }
+        >
+          추가
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }) {
+  const { data, venue } = c;
+  const p = nameOf(data, req.personnel_id);
+  const allocated = seatsOfRequest(data, req.id);
+  // 티켓 부족으로 일부만 받은 경우: 아직 못 받은 일행만 남긴다
+  const doneSizes = data.groups
+    .filter((g) => g.request_id === req.id && data.allocations.some((a) => a.group_id === g.id && !a.cancelled_at))
+    .map((g) => g.size);
+  const remaining = [...(req.actual_groups ?? req.expected_groups)];
+  for (const s of doneSizes) {
+    const i = remaining.indexOf(s);
+    if (i >= 0) remaining.splice(i, 1);
+  }
+  const partial = allocated.length > 0 && req.status !== 'ALLOCATED';
+  const [groupsText, setGroupsText] = useState(fmtGroups(partial ? remaining : req.actual_groups ?? req.expected_groups).replace('-', ''));
+  const [cond, setCond] = useState<Condition>(req.condition);
+  const [front, setFront] = useState(req.front_requested);
+  const [res, setRes] = useState<RecommendResult | null>(null);
+  const [pick, setPick] = useState(0);
+  const groups = parseGroups(groupsText);
+  const total = groups.reduce((a, b) => a + b, 0);
+
+  const run = () => {
+    const blocks = blocksOf(venue, data);
+    const r = recommend(venue, blocks, { groups, condition: cond, front }, pendingGroups(data, req.id));
+    setRes(r);
+    setPick(0);
+    c.repo.logRecommendation({
+      match_id: data.match.id,
+      request_id: req.id,
+      status: r.status,
+      candidates: r.candidates.map((x) => ({ pieces: x.pieces, pending: x.pending, blockCount: x.blockCount })),
+      chosen_rank: null,
+    });
+  };
+
+  const confirm = () => {
+    if (!res) return;
+    const cand = res.candidates[pick];
+    const byKey = new Map(data.tickets.map((t) => [`${t.section}-${t.row_no}-${t.seat_no}`, t.id]));
+    const allocGroups = cand.unitSizes.map((size, u) => {
+      const ids: string[] = [];
+      for (const pc of cand.pieces.filter((x) => x.unit === u))
+        for (let n = pc.start; n <= pc.end; n++) ids.push(byKey.get(`${pc.section}-${pc.row}-${n}`)!);
+      return { size, seq: u, ticketIds: ids };
+    });
+    c.run(async () => {
+      await c.repo.updateRequest(req.id, { condition: cond, front_requested: front, ...(partial ? {} : { actual_groups: groups }) });
+      await c.repo.allocate(data.match.id, req.id, allocGroups);
+      await c.repo.logRecommendation({ match_id: data.match.id, request_id: req.id, status: 'CONFIRMED', candidates: null, chosen_rank: pick + 1 });
+      setRes(null);
+    }, `${p?.name} ${cand.unitSizes.reduce((a, b) => a + b, 0)}석 배부 완료`);
+  };
+
+  const hl = new Set<string>();
+  const cand = res?.candidates[pick];
+  if (cand) for (const pc of cand.pieces) for (let n = pc.start; n <= pc.end; n++) hl.add(`${pc.section}-${pc.row}-${n}`);
+  for (const t of allocated) hl.add(`${t.section}-${t.row_no}-${t.seat_no}`);
+
+  return (
+    <div>
+      <button onClick={back} style={{ marginTop: 10 }}>← 목록</button>
+      <div className="card">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2 style={{ flex: 'none' }}>{p?.name} <span className="mute small">{p?.role}</span></h2>
+          <span className={`chip ${req.status}`} style={{ flex: 'none' }}>{STATUS[req.status]}</span>
+        </div>
+        <p className="small mute" style={{ margin: 0 }}>
+          명단 응원석 {req.cheer_requested} / 가족석 {req.family_requested} / 명단 구성 {fmtGroups(req.expected_groups)}
+          {req.note ? ` / 비고: ${req.note}` : ''}
+        </p>
+      </div>
+
+      {allocated.length > 0 && (
+        <div className="card">
+          <h3>배부 좌석 ({allocated.length}석, 구성 {fmtGroups(req.actual_groups)})</h3>
+          <pre style={{ whiteSpace: 'pre-wrap', margin: '4px 0 12px' }}>
+            {formatSeats(allocated.map((t) => ({ section: t.section, row: t.row_no, num: t.seat_no })))}
+          </pre>
+          <button className="danger big" onClick={() => c.run(() => c.repo.cancelAllocation(data.match.id, req.id), '배부를 취소하고 좌석을 되돌렸어')}>
+            배부 취소 (좌석 복구)
+          </button>
+          {partial && <p className="err small">티켓이 부족해서 {fmtGroups(remaining)}명은 아직 못 받음. 추가발권 좌석이 들어오면 아래에서 다시 추천받아줘.</p>}
+        </div>
+      )}
+      {req.status !== 'ALLOCATED' && (
+        <div className="card list">
+          <label className="small mute">실제 온 인원 구성 (명단과 다르면 고쳐줘)</label>
+          <input inputMode="numeric" value={groupsText} onChange={(e) => { setGroupsText(e.target.value); setRes(null); }} placeholder="예: 4+2" />
+          <div className="row small mute">
+            합계 {total}명{total !== req.cheer_requested ? <span className="err"> (명단 {req.cheer_requested}명과 다름)</span> : null}
+          </div>
+          <div className="seg" role="group" aria-label="연석 조건">
+            {COND.map((x) => (
+              <button key={x.v} aria-pressed={cond === x.v} onClick={() => { setCond(x.v); setRes(null); }}>{x.label}</button>
+            ))}
+          </div>
+          <label className="row small" style={{ gap: 8 }}>
+            <input type="checkbox" checked={front} onChange={(e) => { setFront(e.target.checked); setRes(null); }} style={{ width: 22, minHeight: 22, flex: 'none' }} />
+            <span>앞자리 요청</span>
+          </label>
+          <button className="primary big" disabled={!groups.length} onClick={run}>연석 추천</button>
+          <div className="row">
+            {req.status === 'EXPECTED' && (
+              <button onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'NO_SHOW' }), '미방문 처리')}>미방문 처리</button>
+            )}
+            {req.status === 'NO_SHOW' && (
+              <button onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'EXPECTED' }), '미도착으로 되돌림')}>미방문 취소</button>
+            )}
+            {req.family_requested > 0 && (
+              <button onClick={() => c.run(() => c.repo.addFamilyEntry(data.match.id, req.id, req.family_requested), '가족석 입장 기록')}>
+                가족석 {req.family_requested}명 입장
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {res && <Result c={c} res={res} pick={pick} setPick={setPick} confirm={confirm} />}
+
+      <div className="card">
+        {LEGEND}
+        <SeatMap venue={venue} tickets={data.tickets} highlight={hl} />
+      </div>
+    </div>
+  );
+}
+
+function Result({ c, res, pick, setPick, confirm }: { c: Ctx; res: RecommendResult; pick: number; setPick: (n: number) => void; confirm: () => void }) {
+  const sh = res.shortage;
+  return (
+    <div>
+      {sh && (
+        <div className="banner warn">
+          <b>{sh.cause === 'DEMAND' ? `티켓 ${sh.need}장 부족 (수요 초과)` : '붙은 자리가 없음 (파편화)'}</b>
+          <div className="small">{sh.note}</div>
+          <div className="list" style={{ marginTop: 8 }}>
+            {sh.options.map((o, i) => (
+              <button
+                key={i}
+                onClick={() => c.run(() => c.repo.addExtraIssue(c.data.match.id, o.qty, o.blocks.join('+'), sh.cause), `추가발권 ${o.qty}장 요청을 기록했어`)}
+              >
+                {o.label} → 요청 기록
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {res.candidates.map((cand, i) => (
+        <button key={i} className={`card cand ${i === pick ? 'sel' : ''}`} style={{ width: '100%', textAlign: 'left', fontWeight: 400, display: 'block' }} onClick={() => setPick(i)}>
+          <b>
+            후보 {i + 1}
+            {i === 0 ? ' (추천)' : ''}
+            {!cand.contiguous ? ' / 분할' : ''}
+          </b>
+          <ul>{cand.reasons.map((r, k) => <li key={k}>{r}</li>)}</ul>
+        </button>
+      ))}
+      {res.candidates.length > 0 && (
+        <button className="primary big" onClick={confirm}>
+          후보 {pick + 1}로 배부 확정 (실물 티켓 확인 후)
+        </button>
+      )}
+      {res.candidates.length === 0 && <p className="err">지금 줄 수 있는 좌석이 없어.</p>}
+    </div>
+  );
+}
+
+export { peopleOf };

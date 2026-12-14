@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>배구 티켓 최적화 설계 검토</title>
+<meta name="claude:search" content="Design review for a volleyball staff ticket allocation system that seats each party in contiguous seats from one shared ticket pool. Shows an interactive seat-block example comparing candidate placements, state diagrams, architecture options, an ERD and redefined KPIs. Resembles a software design document or technical spec.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f6fb,#070f26);--panel:light-dark(#fff,#0f1d42);--ink:light-dark(#0b1630,#e8ecf7);--mute:light-dark(#4f5b78,#a5afc9);--band:#0b1f4b;--acc:#e0115f;--line:light-dark(#d9deea,#22345f);--ok:#1d8a5b;--seat:light-dark(#3d7bd9,#5b95f0);--used:light-dark(#0b1f4b,#9fb4e8)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",sans-serif;line-height:1.15;margin:0 0 .5em}
+h2{font-size:clamp(24px,3.4vw,32px)}h3{font-size:18px}
+section{max-width:1240px;margin:0 auto;padding:40px 16px}
+.scroll{overflow-x:auto}pre,code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+table{border-collapse:collapse;width:100%;font-size:15px}th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mute);font-weight:500}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr))}
+.mute{color:var(--mute)}.acc{color:var(--acc)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.hero{background:var(--band);color:#fff}
+.hero section{display:grid;gap:28px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:center;padding-block:48px}
+.hero h1{font-size:clamp(32px,4.6vw,48px);line-height:1.08}
+.hero p{color:#c9d3ee;max-width:60ch}
+.tag{display:inline-block;background:#ffffff1f;border-radius:99px;padding:4px 12px;font-size:14px;margin-bottom:14px}
+.demo{background:#ffffff0f;border:1px solid #ffffff2a;border-radius:16px;padding:20px}
+.cands{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.cands button{font:500 15px "Red Hat Text",sans-serif;min-height:44px;padding:0 14px;border-radius:10px;border:1px solid #ffffff55;background:transparent;color:#fff;cursor:pointer}
+.cands button[aria-pressed=true]{background:#fff;color:var(--band);border-color:#fff}
+.cands button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.blk{margin:10px 0}.blk small{display:block;color:#c9d3ee;font-size:13px;margin-bottom:4px}
+.seats{display:flex;gap:4px;flex-wrap:wrap}
+.s{width:28px;height:28px;border-radius:6px;background:#ffffff22;display:grid;place-items:center;font-size:12px;font-weight:700}
+.s.x{background:#fff;color:var(--band)}.s.y{background:#ffd1e1;color:#7a0833}
+.verdict{margin-top:14px;padding:12px 14px;border-radius:10px;background:#ffffff14;font-size:15px}
+.verdict b{color:#fff}.bad{color:#ff8fb6}.good{color:#8ff0c2}
+.legend{font-size:13px;color:#c9d3ee;margin-top:8px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin:0 4px 0 10px}
+</style>
+<header class="hero">
+<section>
+<div>
+<span class="tag">Volleyball Ticket Optimizer / 1단계 설계 검토</span>
+<h1>좌석을 미리 묶지 말고, 도착할 때 뒤에 올 일행의 연석까지 지키며 배정한다</h1>
+<p>지금 티켓이 꼬이는 원인은 사람 수가 아니라 선수별로 티켓을 미리 나눠두는 구조다. 공용 재고 하나에서 도착 순서대로 배정하고, 자리를 고를 때마다 남는 블록 모양을 평가한다.</p>
+<p style="font-size:14px">오른쪽 예시: 블록 6/4/3/2석이 남은 상태에서 4+2 일행이 도착. 아직 5명, 3명 일행이 안 왔다. 후보를 눌러 비교해봐.</p>
+</div>
+<div class="demo">
+<div class="cands" role="group" aria-label="후보 선택">
+<button id="c1" aria-pressed="true">후보 1</button><button id="c2" aria-pressed="false">후보 2</button><button id="c3" aria-pressed="false">후보 3</button>
+</div>
+<div id="blocks"></div>
+<div class="legend">배치:<i style="background:#fff"></i>4명 일행<i style="background:#ffd1e1"></i>2명 일행<i style="background:#ffffff22"></i>남는 좌석</div>
+<div class="verdict" id="verdict"></div>
+</div>
+</section>
+</header>
+
+<style>
+nav.scroll{display:flex;gap:6px;max-width:1240px;margin:0 auto;padding:12px 16px;white-space:nowrap}
+nav a{color:var(--ink);text-decoration:none;padding:8px 12px;border-radius:99px;border:1px solid var(--line);font-size:14px;background:var(--panel)}
+@media(min-width:900px){nav.scroll{position:sticky;top:0;z-index:5;background:var(--bg)}}
+</style>
+<nav class="scroll"><a href="#facts">현장 사실</a><a href="#changes">핵심 변경</a><a href="#seats">좌석 구조</a><a href="#algo">알고리즘</a><a href="#states">상태 모델</a><a href="#arch">아키텍처</a><a href="#erd">ERD</a><a href="#kpi">KPI</a><a href="#todo">결정 필요</a></nav>
+
+<style>
+.facts{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.fig{font:800 40px/1 "Red Hat Display",sans-serif;color:var(--acc)}
+.pain{counter-reset:p;list-style:none;padding:0;display:grid;gap:10px}
+.pain li{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+.pain li b{display:block}
+</style>
+<section id="facts">
+<h2>티켓은 명단 합계만큼 딱 맞게 받는다. 부족은 초과 방문과 파편화에서 생긴다</h2>
+<div class="facts">
+<div class="card"><div class="fig">70~100</div><p class="mute">경기당 명단 응원석 요청 합계 (보통)</p></div>
+<div class="card"><div class="fig">107 = 107</div><p class="mute">12/12 경기: 명단 요청 107석, 받은 티켓 107장</p></div>
+<div class="card"><div class="fig">3구역</div><p class="mute">주로 C1, S1(S01), S2(S02). 같은 열 안에는 통로 없음</p></div>
+<div class="card"><div class="fig">폰 1대</div><p class="mute">모바일 데이터, 1인 운영</p></div>
+</div>
+<h3 style="margin-top:28px">현장에서 반복되는 문제</h3>
+<ol class="pain">
+<li><b>연쇄 붕괴 (가장 많음)</b>초과 방문 → 다른 선수 몫 차용 → 그 선수 지인이 오면 또 차용 → 자리가 계속 떨어진다</li>
+<li><b>명단과 실제 구성이 다름</b>명단엔 9+8+7인데 실제론 5+3+4. 명단이 틀릴 때가 더 많다</li>
+<li><b>추가발권은 연석이지만 기존 자리와 떨어짐</b>6명 중 2석 부족 → 2장 요청 → 2연석이 따로 온다</li>
+<li><b>앞자리 요청</b>감독 응원석 등</li>
+</ol>
+</section>
+
+<style>
+.chg td:first-child{font-weight:700;color:var(--acc);white-space:nowrap}
+</style>
+<section id="changes">
+<h2>기획안에서 바꾸는 여섯 가지</h2>
+<div class="scroll card"><table class="stack chg">
+<thead><tr><th>ID</th><th>기획안</th><th>변경안</th><th>이유</th></tr></thead>
+<tbody>
+<tr><td>D1</td><td>사전 요청에 좌석 임시 확보</td><td>기본은 좌석을 미리 잡지 않음. 아직 안 온 일행의 연석 여지를 남기며 배정</td><td>명단 구성이 자주 틀려서 미리 잡은 좌석은 결국 다시 풀게 됨</td></tr>
+<tr><td>D2</td><td>배정 계획 생성 후 현장 확인</td><td>도착 순간 배정 확정 (온라인 배정)</td><td>실제 구성은 도착해야 안다</td></tr>
+<tr><td>D3</td><td>HELD를 일반 흐름에 사용</td><td>관리자가 직접 지정할 때만 (예: 감독 앞자리)</td><td>일행은 대표자가 한꺼번에 받아가서 부분 도착이 없음</td></tr>
+<tr><td>D4</td><td>명단 구성 = 요청 조건</td><td>명단 구성은 예상치, 도착 시 확인한 구성이 기준</td><td>명단이 틀리는 게 기본</td></tr>
+<tr><td>D5</td><td>부족한 수량만 추가발권</td><td>블록 단위 요청을 추천하고 두 방식을 비교해 보여줌</td><td>추가발권은 연석 블록으로 나옴</td></tr>
+<tr><td>D6</td><td>OR-Tools로 현장 배정</td><td>현장은 가벼운 탐색, OR-Tools는 사후 최적해 계산</td><td>폰에서 즉시 응답해야 하고, 사후 최적 비교가 더 의미 있음</td></tr>
+</tbody></table></div>
+</section>
+
+<style>
+.rowv{display:grid;gap:3px;margin:8px 0 14px}
+.rowv div{display:flex;gap:3px;align-items:center}
+.rowv b{width:30px;font-size:12px;color:var(--mute);font-weight:500}
+.rowv i{width:12px;height:12px;border-radius:3px;background:var(--line);flex:none}
+.rowv i.h{background:var(--acc)}
+</style>
+<section id="seats">
+<h2>C1만 왼쪽 정렬이라, 같은 번호가 앞뒤로 붙어 있지 않다</h2>
+<p class="mute">번호는 각 열 오른쪽 끝이 1번. 열별 좌석 수는 담당자 제공 값과 배치도가 일치한다. 분홍 칸: C1 5열 1번과 그 바로 뒤인 6열 3번.</p>
+<div class="grid">
+<div class="card"><h3>C1 (141석, 왼쪽 정렬)</h3><div class="rowv" id="c1v"></div><p>(r열 n번) 바로 뒤 = (r+1열, n + 뒷열 좌석 수 − 앞열 좌석 수)</p></div>
+<div class="card"><h3>S1 (134석) / S2 (93석), 오른쪽 정렬</h3><div class="rowv" id="s2v"></div><p>같은 번호가 바로 앞뒤. 위는 S2</p></div>
+</div>
+<p class="mute">그래서 엔진은 번호 대신 "열 안의 칸 위치"로 근접도를 계산한다. 정렬 방식은 VENUE_ROW.align에 저장.</p>
+</section>
+
+<style>
+.steps{list-style:none;padding:0;display:grid;gap:10px;counter-reset:s}
+.steps li{display:grid;grid-template-columns:36px 1fr;gap:12px;align-items:start}
+.steps li::before{counter-increment:s;content:counter(s);width:36px;height:36px;border-radius:50%;background:var(--band);color:#fff;display:grid;place-items:center;font-weight:700}
+:root[data-theme=dark] .steps li::before{background:#24408a}
+.prio{display:grid;gap:6px}
+.prio div{display:flex;gap:10px;align-items:center}
+.prio span{height:10px;border-radius:5px;background:var(--acc)}
+</style>
+<section id="algo">
+<h2>연석 추천: 블록 목록을 보고, 남는 모양까지 평가한다</h2>
+<div class="grid">
+<div class="card">
+<h3>추천 절차</h3>
+<ol class="steps">
+<li><div><b>블록 계산</b><br><span class="mute">배부 가능한 보유 티켓을 연석 구간으로 묶는다. 예: C1 6열 3~9번, 12~14번 → 7석, 3석 블록</span></div></li>
+<li><div><b>후보 생성</b><br><span class="mute">일행 크기 이상인 블록마다 왼쪽 끝, 오른쪽 끝에 붙이기. 가운데는 블록을 쪼개므로 기본 제외</span></div></li>
+<li><div><b>관계자 단위 조합</b><br><span class="mute">4+2처럼 한 관계자의 일행들 후보를 전부 조합 (규모가 작아 전수 탐색)</span></div></li>
+<li><div><b>남은 수요 평가</b><br><span class="mute">남는 블록에 아직 안 온 일행이 연석으로 몇 명 들어가는지 정확히 계산</span></div></li>
+<li><div><b>상위 3개와 이유 제시</b><br><span class="mute">직원이 고르면 트랜잭션으로 확정</span></div></li>
+</ol>
+</div>
+<div class="card">
+<h3>점수 우선순위 (위가 먼저)</h3>
+<div class="prio" id="prio"></div>
+<h3 style="margin-top:22px">연석이 안 될 때</h3>
+<p class="mute">블록 수가 가장 적은 분할을 고르고, 같은 열 → 앞뒤 열 → 같은 구역 순으로 가깝게 붙인다. 추가발권 대안을 같이 보여준다.</p>
+</div>
+</div>
+<div class="grid" style="margin-top:16px">
+<div class="card">
+<h3>추가발권 판단</h3>
+<p><b>확정 부족</b> = 도착했는데 못 받은 인원 − 배부 가능<br><b>예상 부족</b> = 아직 안 온 기대 수요 − 배부 가능 <span class="mute">(따로 표시, 섞지 않음)</span></p>
+<p>티켓 = 명단 합계라서 경기 전체로는 <b>부족 = 초과 방문 − 미방문</b>. 다만 미방문은 늦게 확정되고 초과 방문은 먼저 생겨서 시점이 어긋나면 부족해진다. 언제까지 안 오면 미방문으로 볼지가 핵심 운영 변수다.</p>
+<p><b>원인</b>: 배부 가능 총수 ≥ 일행 인원인데 연석이 안 되면 <span class="acc">파편화</span>, 총수가 모자라면 <span class="acc">수요 초과</span></p>
+<p><b>요청 방식 비교</b><br>① 부족분만 2장: 기존 4석과 떨어짐<br>② 일행 전체 6연석: 다 붙어 앉고 기존 4석은 다른 4명 일행에게. 대신 티켓 4장 더 듦</p>
+</div>
+<div class="card">
+<h3>통계가 들어가는 자리</h3>
+<p><b>기대 수요</b>: MVP는 명단 인원 × 방문 확률 p(기본 1). 데이터가 쌓이면 직책별 방문율과 명단 대비 실제 인원 비율을 추정하고, 범위와 함께 추가발권이 필요할 확률을 미리 알려준다.</p>
+<p><b>사후 비교</b>: 수기(규칙 시뮬레이션) / 온라인 알고리즘 / 사후 최적(CP-SAT). 알고리즘이 사후 최적의 몇 %에 도달했는지가 품질 지표가 된다.</p>
+</div>
+</div>
+</section>
+
+<style>
+.mm{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+.mm .mermaid{min-width:560px;text-align:center}
+.st{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));margin-top:16px}
+.st div{border-left:4px solid var(--acc);padding:6px 12px;background:var(--panel);border-radius:0 8px 8px 0}
+</style>
+<section id="states">
+<h2>일행 상태: 좌석은 도착 후에만 잡힌다</h2>
+<div class="mm scroll"><pre class="mermaid">
+stateDiagram-v2
+    [*] --> EXPECTED: 명단 등록
+    [*] --> ARRIVED: 현장 추가 요청
+    EXPECTED --> ARRIVED: 도착, 인원/구성 확인
+    EXPECTED --> NO_SHOW: 2세트 종료, 티켓 회수
+    EXPECTED --> CANCELLED: 요청 취소
+    ARRIVED --> ALLOCATED: 전원 배부
+    ALLOCATED --> ARRIVED: 배부 취소
+</pre></div>
+<div class="st">
+<div><b>EXPECTED</b><br>명단에 있음. 좌석은 안 잡고 "앞으로 올 수요"로만 계산</div>
+<div><b>ARRIVED</b><br>와서 실제 인원과 구성 확인. 여기서 추천 실행</div>
+<div><b>NO_SHOW</b><br>2세트가 끝나면 남은 티켓 회수와 함께 확정</div>
+<div><b>ALLOCATED</b><br>배부 완료. 자동으로 바꾸지 않음</div>
+</div>
+</section>
+
+<style>
+.opt{position:relative}
+.opt.rec{border:2px solid var(--acc)}
+.opt.rec::after{content:"추천";position:absolute;top:14px;right:14px;background:var(--acc);color:#fff;font-size:13px;font-weight:700;padding:2px 10px;border-radius:99px}
+.opt ul{padding-left:18px;margin:6px 0}
+</style>
+<section id="arch">
+<h2>아키텍처: 폰으로 쓰고, 데이터는 한곳에 쌓는다 <span class="acc" style="font-size:.6em">결정 필요</span></h2>
+<p class="mute">화면은 정적 호스팅(GitHub Pages/Vercel 무료, 꺼지지 않음). 문제는 데이터를 어디에 쌓느냐다. 어느 안이든 경기별 엑셀(CSV) 내보내기를 넣는다.</p>
+<div class="grid">
+<div class="card opt rec"><h3>S. Supabase (클라우드 PostgreSQL)</h3><ul><li>진짜 SQL DB. UNIQUE 제약과 트랜잭션으로 중복 배부를 DB에서 막음</li><li>서버 코드 없이 앱에서 바로 연결, SQL 포트폴리오</li><li class="acc">무료는 7일 비활동 시 일시정지 → 3일마다 자동 핑으로 방지. 정지돼도 데이터는 남음</li></ul></div>
+<div class="card opt"><h3>G. 구글 시트</h3><ul><li>엑셀처럼 바로 보임, 잠들지 않음</li><li class="acc">DB 제약이 없어 중복 방지는 앱에서만</li></ul></div>
+<div class="card opt"><h3>C. 아티팩트 내장 DB</h3><ul><li>서버 관리 없음, Claude가 바로 조회</li><li class="acc">claude.ai 로그인 필요, 외부 포트폴리오용은 따로</li></ul></div>
+<div class="card opt"><h3>A. 폰 브라우저만</h3><ul><li>가장 단순</li><li class="acc">경기마다 직접 내보내야 쌓임</li></ul></div>
+</div>
+<div class="mm scroll" style="margin-top:16px"><pre class="mermaid">
+flowchart LR
+    subgraph Phone[현장: 스마트폰]
+        UI[React 웹앱] --> ENG[배정 엔진 TS]
+        ENG --> DB[(클라우드 DB)]
+        DB --> EXP[엑셀/CSV]
+    end
+    subgraph Lab[사후: PC]
+        EXP --> PY[Python 분석]
+        PY --> SIM[수기 vs 자동 시뮬레이션]
+        PY --> OPT[CP-SAT 사후 최적]
+        PY --> KPI[KPI 리포트]
+    end
+</pre></div>
+<p class="mute">배정 엔진은 TS로 한 번만 짜고 시뮬레이션도 같은 엔진으로 돌린다. 방문 확률은 데이터가 없어서 쓰지 않고(명단 일행은 모두 온다고 보고 평가), 지금부터 도착 기록을 쌓는다.</p>
+</section>
+
+<section id="erd">
+<h2>ERD: 경기장 구조와 경기별 재고를 분리</h2>
+<div class="mm scroll"><pre class="mermaid">
+erDiagram
+    VENUE_SECTION ||--o{ VENUE_ROW : has
+    MATCH ||--o{ TICKET : holds
+    MATCH ||--o{ MATCH_REQUEST : has
+    MATCH ||--o{ EXTRA_ISSUE : has
+    MATCH ||--o{ INVENTORY_COUNT : has
+    PERSONNEL ||--o{ MATCH_REQUEST : makes
+    MATCH_REQUEST ||--o{ REQUEST_GROUP : splits
+    MATCH_REQUEST ||--o| FAMILY_ENTRY : has
+    REQUEST_GROUP ||--o{ ALLOCATION : receives
+    TICKET ||--o{ ALLOCATION : in
+    EXTRA_ISSUE ||--o{ TICKET : adds
+    REQUEST_GROUP ||--o{ RECOMMENDATION_LOG : logs
+    VENUE_ROW {
+        string section_id
+        int row_no
+        int seat_min
+        int seat_max
+        string breaks
+        bool verified
+    }
+    TICKET {
+        int match_id
+        string section_id
+        int row_no
+        int seat_no
+        string source
+        string status
+    }
+    MATCH_REQUEST {
+        int cheer_requested
+        int family_requested
+        string note
+        string source
+        string condition
+    }
+    REQUEST_GROUP {
+        int expected_size
+        int actual_size
+        string status
+    }
+    ALLOCATION {
+        int group_id
+        int ticket_id
+        datetime allocated_at
+        datetime cancelled_at
+    }
+    EXTRA_ISSUE {
+        int requested_qty
+        string requested_blocks
+        string reason
+        int received_qty
+    }
+    INVENTORY_COUNT {
+        int physical_remaining
+        int system_remaining
+    }
+</pre></div>
+<div class="grid" style="margin-top:16px">
+<div class="card"><b>TICKET 하나로 통합</b><p class="mute">관리 대상은 경기장 전체 좌석이 아니라 보유 티켓뿐이라 seats와 seat_inventory를 합침</p></div>
+<div class="card"><b>INVENTORY_COUNT 추가</b><p class="mute">경기 후 실물 잔여를 입력하는 곳. KPI 3 계산에 필요</p></div>
+<div class="card"><b>RECOMMENDATION_LOG 추가</b><p class="mute">후보, 점수, 직원 선택 순위를 기록해 알고리즘 평가 데이터로 사용</p></div>
+<div class="card"><b>중복 배부 방지</b><p class="mute">TICKET에 (경기, 구역, 열, 번호) UNIQUE, 티켓당 유효 배부 1건, 확정은 트랜잭션</p></div>
+</div>
+</section>
+
+<style>
+.kpi td:nth-child(4){white-space:nowrap}
+.pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--line)}
+.pill.env{border-color:var(--acc);color:var(--acc)}
+</style>
+<section id="kpi">
+<h2>KPI: 성과 지표와 환경 지표를 나눈다 <span class="acc" style="font-size:.6em">검토 필요</span></h2>
+<p class="mute">연석 단위 = 같이 앉아야 하는 묶음 (조건 A/B는 일행, C는 관계자 전체). 단위가 나뉜 블록 수 b = 1이면 성공.</p>
+<div class="card scroll"><table class="stack kpi">
+<thead><tr><th>KPI</th><th>정의</th><th>바뀐 이유</th><th>구분</th></tr></thead>
+<tbody id="kpis"></tbody></table></div>
+<p class="mute" style="margin-top:12px">수기 방식 과거 데이터는 추정하지 않는다. 비교는 가상 데이터 시뮬레이션과 도입 후 실제 축적, 두 가지로만 한다.</p>
+</section>
+
+<style>
+#todo ol{padding-left:20px}#todo li{margin:6px 0}
+.q{columns:2 300px;column-gap:24px}
+.q li{break-inside:avoid}
+</style>
+<section id="todo">
+<h2>남은 결정</h2>
+<div class="grid">
+<div class="card"><ol>
+<li><b>데이터 저장소</b>: S(Supabase) / G(구글 시트) / C(아티팩트 DB) / A(폰만)</li>
+
+
+<li><b>KPI 재정의</b> 동의</li>
+<li><b>수기 방식 질문지</b> 답변 (아래)</li>
+</ol></div>
+<div class="card"><h3>수기 방식 질문지</h3><ol class="q mute">
+<li>명단은 며칠 전에 받아? 당일에 바뀌기도 해?</li>
+<li>티켓 실물은 언제 받아? 좌석이 이미 정해져 있어?</li>
+<li>선수별로 나눌 때 순서가 있어?</li>
+<li>비고에 구성이 없으면 어떻게 나눠?</li>
+<li>나눈 티켓은 어떻게 보관해?</li>
+<li>티켓은 누가 받으러 와? 이름으로 확인해?</li>
+<li>주로 언제 몰려와? 한 일행이 나눠서 오기도 해?</li>
+<li>초과 방문 시 누구 몫을 먼저 가져다 써?</li>
+<li>명단에 없는 사람이 오면?</li>
+<li>추가발권은 언제 요청하고, 받기까지 얼마나 걸려? 여러 번 돼?</li>
+
+<li>경기 후 남은 티켓은 세어서 보고해?</li>
+<li>감독 앞자리는 보통 몇 열 이내?</li>
+</ol></div>
+</div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script>
+{
+const C={
+ c1:{blocks:[[6,0,0],[4,4,0],[3,0,0],[2,0,2]],left:[6,3],ok:[true,true],why:'4석, 2석 블록에 딱 맞게 앉혀서 6석과 3석 블록이 남는다. 아직 안 온 5명과 3명 일행도 연석 가능.'},
+ c2:{blocks:[[6,4,0],[4,0,0],[3,0,0],[2,0,2]],left:[2,4,3],ok:[false,true],why:'6석 블록을 4명이 쓰면서 6석 블록이 사라진다. 뒤에 오는 5명 일행은 연석 불가.'},
+ c3:{blocks:[[6,4,2],[4,0,0],[3,0,0],[2,0,0]],left:[4,3,2],ok:[false,true],why:'4+2가 6석 블록을 같이 써서 붙어 앉지만, 5명 일행이 들어갈 블록이 없다.'}
+};
+const bEl=document.getElementById('blocks'),vEl=document.getElementById('verdict');
+function show(id){
+ const c=C[id];
+ for(const b of document.querySelectorAll('.cands button'))b.setAttribute('aria-pressed',b.id===id);
+ bEl.innerHTML=c.blocks.map(([n,x,y],i)=>{
+  let s='';for(let k=0;k<n;k++)s+=`<span class="s ${k<x?'x':k<x+y?'y':''}">${k+1}</span>`;
+  return `<div class="blk"><small>${n}석 블록</small><div class="seats">${s}</div></div>`}).join('');
+ vEl.innerHTML=`<b>남는 블록 ${c.left.join(' / ')}석</b> → 5명 <span class="${c.ok[0]?'good':'bad'}">${c.ok[0]?'연석 가능':'연석 불가'}</span>, 3명 <span class="${c.ok[1]?'good':'bad'}">${c.ok[1]?'연석 가능':'연석 불가'}</span><br>${c.why}`;
+}
+for(const id of ['c1','c2','c3'])document.getElementById(id).addEventListener('click',()=>show(id));
+show('c1');
+const vis=(id,L,align,hl)=>{document.getElementById(id).innerHTML=L.map((n,r)=>{const max=Math.max(...L);let c='';const pad=max-n;if(align==='R')c+='<i style="visibility:hidden"></i>'.repeat(pad);for(let k=0;k<n;k++){const num=n-k;c+=`<i class="${hl.some(([rr,nn])=>rr===r+1&&nn===num)?'h':''}"></i>`}return `<div><b>${r+1}열</b>${c}</div>`}).join('')};
+vis('c1v',[3,7,10,12,15,17,18,19,20,20],'L',[[5,1],[6,3]]);
+vis('s2v',[17,18,19,19,20],'R',[]);
+
+
+const P=['요청 조건 충족 (A 일행별 / C 전체)','분할 최소','대기 일행 연석 가능 인원 최대','조건 B 근접도','앞자리 요청','자투리 최소 (Best Fit)'];
+document.getElementById('prio').innerHTML=P.map((t,i)=>`<div><span style="width:${100-i*14}px"></span>${t}</div>`).join('');
+
+const K=[
+ ['1 연석 성공률 ⭐','b=1 단위 / 배부 완료 단위','연석 단위를 정의해 조건 C도 계산 가능','성과'],
+ ['2 추가발권 ⭐','경기별 발생 여부 + 장수 + 원인(수요/파편화)','홈경기 수가 적어 발생률 하나로는 흔들림이 큼','성과+환경'],
+ ['3 재고 정확도 ⭐','1 − |실물 잔여 − 시스템 잔여| / 총 보유','분모를 총 보유로 바꿔 잔여 0 문제 제거','성과'],
+ ['4 인원 기준 연석률','연석 성공 단위 인원 / 배부 인원','기존 분할률은 1 − KPI1과 같은 정보. 큰 일행 실패를 더 크게 반영','성과'],
+ ['5 명단 일치율','1 − Σ|실제 − 요청| / Σ요청','KPI1과 겹치던 것을 교체. 그날 난이도를 보정하는 변수','환경'],
+ ['6 미배부율','남은 티켓 / 총 보유','유지. KPI2와 반대로 움직이니 같이 해석','성과']
+];
+document.getElementById('kpis').innerHTML=K.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td class="mute">${r[2]}</td><td><span class="pill ${r[3]==='환경'?'env':''}">${r[3]}</span></td></tr>`).join('');
+
+if(window.mermaid){
+ const dark=document.documentElement.dataset.theme==='dark'||(!document.documentElement.dataset.theme&&matchMedia('(prefers-color-scheme: dark)').matches);
+ mermaid.initialize({startOnLoad:false,theme:dark?'dark':'neutral',fontFamily:'Red Hat Text, sans-serif'});
+ mermaid.run({querySelector:'.mermaid'}).catch(()=>{});
+}
+}
+</script>
+</body>
+</html>
