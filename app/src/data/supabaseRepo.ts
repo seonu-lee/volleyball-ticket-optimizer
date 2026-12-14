@@ -138,6 +138,11 @@ export class SupabaseRepo implements Repo {
     let seq = await this.nextSeq();
     const fresh = reqs.filter((r) => !known.some((k) => k.name === r.name && k.role === r.role));
     if (fresh.length) check(await this.sb.from('personnel').insert(fresh.map((r) => ({ name: r.name, role: r.role, seq: seq++ }))));
+    // 순번이 없는 기존 인원(999)은 입력 순서대로 순번을 매긴다
+    for (const r of reqs) {
+      const k = known.find((x) => x.name === r.name && x.role === r.role);
+      if (k && (k.seq ?? 999) >= 999) check(await this.sb.from('personnel').update({ seq: seq++, active: true }).eq('id', k.id));
+    }
     const people = check(await this.sb.from('personnel').select('*')) as Personnel[];
     const rows = reqs.map((r) => {
       const p = people.find((x) => x.name === r.name && x.role === r.role)!;

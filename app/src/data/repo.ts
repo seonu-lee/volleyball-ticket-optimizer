@@ -206,6 +206,7 @@ export class LocalRepo implements Repo {
   async addRequests(matchId: string, reqs: NewRequest[]) {
     for (const r of reqs) {
       let p = this.s.personnel.find((x) => x.name === r.name && x.role === r.role);
+      if (p && (p.seq ?? 999) >= 999) p.seq = this.nextSeq();
       if (!p) {
         p = { id: uid(), name: r.name, role: r.role, seq: this.nextSeq(), active: true };
         this.s.personnel.push(p);
