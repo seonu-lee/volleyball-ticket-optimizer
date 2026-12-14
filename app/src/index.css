@@ -91,3 +91,8 @@ th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid var(--line
 .toast { position: fixed; left: 12px; right: 12px; bottom: 76px; max-width: 736px; margin: 0 auto; background: var(--brand); color: #fff; padding: 12px 14px; border-radius: 12px; z-index: 30; }
 details summary { cursor: pointer; min-height: 32px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+.map.painting { touch-action: none; user-select: none; -webkit-user-select: none; }
+.map.painting .seat:not(:disabled) { cursor: crosshair; }
+.seat.add { background: var(--ok); outline: 2px solid var(--ok); }
+.seat.del { background: transparent; outline: 2px solid var(--acc); }

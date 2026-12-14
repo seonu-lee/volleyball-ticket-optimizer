@@ -87,6 +87,15 @@ export class SupabaseRepo implements Repo {
     check(await this.sb.from('tickets').update({ status }).in('id', ids).neq('status', 'ALLOCATED'));
     await this.audit(matchId, 'ticket', ids.join(','), 'status', { status });
   }
+  async removeTickets(matchId: string, ids: string[]) {
+    const r = await this.sb.from('tickets').delete().in('id', ids).in('status', ['AVAILABLE', 'BLOCKED']);
+    if (r.error) throw new Error(r.error.code === '23503' ? '배부 이력이 있는 좌석은 삭제할 수 없습니다' : r.error.message);
+    await this.audit(matchId, 'ticket', ids.join(','), 'remove', { count: ids.length });
+  }
+  async deleteMatch(matchId: string) {
+    check(await this.sb.from('matches').delete().eq('id', matchId));
+    await this.audit(null, 'match', matchId, 'delete');
+  }
   async addRequests(matchId: string, reqs: NewRequest[]) {
     const people = check(
       await this.sb.from('personnel').upsert(reqs.map((r) => ({ name: r.name, role: r.role })), { onConflict: 'name,role' }).select(),

@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import type { Venue } from '../engine/venue';
 import type { Ticket } from '../data/types';
 
@@ -8,6 +9,8 @@ interface Props {
   owners?: Map<string, string>;
   onSeat?: (t: Ticket) => void;
   sections?: string[];
+  /** 드래그 선택 모드: 누른 칸의 상태에 따라 선택/해제를 이어서 칠한다 */
+  paint?: { selected: Set<string>; onPaint: (key: string, add: boolean) => void; canSelect: (key: string, t?: Ticket) => boolean };
 }
 
 export const LEGEND = (
@@ -20,11 +23,33 @@ export const LEGEND = (
   </div>
 );
 
-export function SeatMap({ venue, tickets, highlight, owners, onSeat, sections }: Props) {
+export function SeatMap({ venue, tickets, highlight, owners, onSeat, sections, paint }: Props) {
   const byKey = new Map(tickets.map((t) => [`${t.section}-${t.row_no}-${t.seat_no}`, t]));
+  const drag = useRef<{ add: boolean } | null>(null);
+  const keyAt = (x: number, y: number) => (document.elementFromPoint(x, y) as HTMLElement | null)?.dataset?.k;
+  const touch = (k: string | undefined) => {
+    if (!paint || !drag.current || !k) return;
+    if (!paint.canSelect(k, byKey.get(k))) return;
+    if (paint.selected.has(k) !== drag.current.add) paint.onPaint(k, drag.current.add);
+  };
+  const handlers = paint
+    ? {
+        onPointerDown: (e: React.PointerEvent) => {
+          const k = keyAt(e.clientX, e.clientY);
+          if (!k || !paint.canSelect(k, byKey.get(k))) return;
+          e.preventDefault();
+          drag.current = { add: !paint.selected.has(k) };
+          touch(k);
+        },
+        onPointerMove: (e: React.PointerEvent) => drag.current && touch(keyAt(e.clientX, e.clientY)),
+        onPointerUp: () => (drag.current = null),
+        onPointerLeave: () => (drag.current = null),
+        onPointerCancel: () => (drag.current = null),
+      }
+    : {};
   const secs = venue.sections.filter((s) => !sections || sections.includes(s.id));
   return (
-    <div className="map">
+    <div className={`map ${paint ? 'painting' : ''}`} {...handlers}>
       {secs.map((sec) => {
         const rows = venue.rows.filter((r) => r.section === sec.id);
         const max = Math.max(...rows.map((r) => r.seats));
@@ -42,11 +67,12 @@ export function SeatMap({ venue, tickets, highlight, owners, onSeat, sections }:
                 cells.push(
                   <button
                     key={k}
-                    className={`seat ${t ? t.status : ''} ${highlight?.has(k) ? 'hl' : ''}`}
+                    data-k={k}
+                    className={`seat ${t ? t.status : ''} ${highlight?.has(k) ? 'hl' : ''} ${paint?.selected.has(k) ? (t ? 'del' : 'add') : ''}`}
                     title={`${sec.id} ${r.row}열 ${n}번${t ? ` / ${t.status}` : ' / 보유 안 함'}${owner ? ` / ${owner}` : ''}`}
                     aria-label={`${sec.id} ${r.row}열 ${n}번`}
-                    onClick={() => t && onSeat?.(t)}
-                    disabled={!t || !onSeat}
+                    onClick={() => !paint && t && onSeat?.(t)}
+                    disabled={paint ? !paint.canSelect(k, t) : !t || !onSeat}
                   />,
                 );
               }

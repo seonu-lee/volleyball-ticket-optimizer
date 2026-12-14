@@ -19,6 +19,8 @@ export interface Repo {
   loadMatch(id: string): Promise<MatchData>;
   addTickets(matchId: string, seats: SeatRef[], source: 'INITIAL' | 'EXTRA', extraIssueId?: string | null): Promise<void>;
   setTicketStatus(matchId: string, ids: string[], status: TicketStatus): Promise<void>;
+  removeTickets(matchId: string, ids: string[]): Promise<void>;
+  deleteMatch(matchId: string): Promise<void>;
   addRequests(matchId: string, reqs: NewRequest[]): Promise<void>;
   updateRequest(id: string, patch: Partial<MatchRequest>): Promise<void>;
   allocate(matchId: string, requestId: string, groups: AllocateGroup[]): Promise<void>;
@@ -138,6 +140,29 @@ export class LocalRepo implements Repo {
       t.status = status;
     }
     this.log(matchId, 'ticket', ids.join(','), 'status', { status });
+    this.save();
+  }
+  async removeTickets(matchId: string, ids: string[]) {
+    const used = new Set(this.s.allocations.map((a) => a.ticket_id));
+    const bad = this.s.tickets.filter((t) => ids.includes(t.id) && (used.has(t.id) || !['AVAILABLE', 'BLOCKED'].includes(t.status)));
+    if (bad.length) throw new Error('배부 이력이 있는 좌석은 삭제할 수 없습니다');
+    this.s.tickets = this.s.tickets.filter((t) => !ids.includes(t.id));
+    this.log(matchId, 'ticket', ids.join(','), 'remove', { count: ids.length });
+    this.save();
+  }
+  async deleteMatch(matchId: string) {
+    const s = this.s;
+    const reqIds = new Set(s.requests.filter((r) => r.match_id === matchId).map((r) => r.id));
+    s.matches = s.matches.filter((m) => m.id !== matchId);
+    s.tickets = s.tickets.filter((t) => t.match_id !== matchId);
+    s.requests = s.requests.filter((r) => r.match_id !== matchId);
+    s.groups = s.groups.filter((g) => !reqIds.has(g.request_id));
+    s.allocations = s.allocations.filter((a) => a.match_id !== matchId);
+    s.extraIssues = s.extraIssues.filter((e) => e.match_id !== matchId);
+    s.familyEntries = s.familyEntries.filter((f) => !reqIds.has(f.request_id));
+    s.inventoryCounts = s.inventoryCounts.filter((c) => c.match_id !== matchId);
+    s.recLogs = s.recLogs.filter((l) => l.match_id !== matchId);
+    this.log(null, 'match', matchId, 'delete');
     this.save();
   }
   async addRequests(matchId: string, reqs: NewRequest[]) {

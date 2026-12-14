@@ -107,9 +107,18 @@ function Main({ repo }: { repo: Repo }) {
           </select>
           <details style={{ flex: 'none' }}>
             <summary className="small">+ 경기</summary>
-            <div className="card list" style={{ position: 'absolute', right: 12, zIndex: 30, width: 280 }}>
+            <div className="card list" style={{ position: 'absolute', right: 12, zIndex: 30, width: 290, maxHeight: '70vh', overflowY: 'auto' }}>
               <NewMatchForm onCreate={async (d, o) => { const m = await repo.createMatch(d, o); setMatchId(m.id); }} />
               <button onClick={newSample}>가상 경기 만들기</button>
+              <MatchList
+                matches={matches}
+                onDelete={(id) =>
+                  run(async () => {
+                    await repo.deleteMatch(id);
+                    if (id === matchId) setMatchId(null);
+                  }, '경기를 삭제했습니다')
+                }
+              />
             </div>
           </details>
         </div>
@@ -144,6 +153,28 @@ function NewMatchForm({ onCreate }: { onCreate: (date: string, opp: string) => P
       <input type="date" value={d} onChange={(e) => setD(e.target.value)} aria-label="경기 날짜" />
       <input placeholder="상대 팀" value={o} onChange={(e) => setO(e.target.value)} />
       <button className="primary" disabled={!o} onClick={() => onCreate(d, o)}>새 경기 만들기</button>
+    </div>
+  );
+}
+
+function MatchList({ matches, onDelete }: { matches: Match[]; onDelete: (id: string) => void }) {
+  const [armed, setArmed] = useState<string | null>(null);
+  return (
+    <div className="list">
+      <h3 style={{ marginTop: 8 }}>경기 삭제</h3>
+      {matches.map((m) => (
+        <div key={m.id} className="row" style={{ flexWrap: 'nowrap' }}>
+          <span className="small" style={{ flex: '1 1 auto' }}>{m.match_date} vs {m.opponent}</span>
+          <button
+            className={armed === m.id ? 'danger' : ''}
+            style={{ flex: 'none', minHeight: 36, padding: '0 10px', fontSize: 13 }}
+            onClick={() => (armed === m.id ? (setArmed(null), onDelete(m.id)) : setArmed(m.id))}
+          >
+            {armed === m.id ? '삭제 확인' : '삭제'}
+          </button>
+        </div>
+      ))}
+      <p className="small mute" style={{ margin: 0 }}>삭제하면 해당 경기의 좌석, 명단, 배부 기록이 모두 지워집니다.</p>
     </div>
   );
 }
