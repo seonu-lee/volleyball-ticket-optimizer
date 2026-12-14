@@ -100,8 +100,8 @@ export function progress(d: MatchData, r: MatchRequest): { chips: ChipInfo[]; do
     else {
       done = false;
       if (entered > 0) chips.push({ label: `입장 ${entered}/${r.family_requested}`, cls: 'ARRIVED' });
-      else if (hasCheer) chips.push({ label: '가족 미입장', cls: 'EXPECTED' });
-      else chips.push({ label: r.status === 'NO_SHOW' || r.status === 'CANCELLED' ? STATUS[r.status] : '미도착', cls: r.status === 'ALLOCATED' ? 'EXPECTED' : r.status });
+      else if (hasCheer) chips.push({ label: '미입장', cls: 'EXPECTED' });
+      else chips.push({ label: r.status === 'NO_SHOW' || r.status === 'CANCELLED' ? STATUS[r.status] : '미입장', cls: r.status === 'ALLOCATED' ? 'EXPECTED' : r.status });
     }
   }
   if (!hasCheer && !hasFamily) { chips.push({ label: STATUS[r.status], cls: r.status }); done = r.status === 'ALLOCATED'; }
@@ -118,7 +118,7 @@ function Chips({ d, r }: { d: MatchData; r: MatchRequest }) {
 }
 
 export const STATUS: Record<MatchRequest['status'], string> = {
-  EXPECTED: '미도착',
+  EXPECTED: '미배부',
   ARRIVED: '도착',
   ALLOCATED: '배부 완료',
   NO_SHOW: '미방문',
@@ -274,7 +274,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
             )}
             {req.source === 'ONSITE' && allocated.length === 0 && <DeleteReq c={c} id={req.id} />}
             {req.status === 'NO_SHOW' && (
-              <button onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'EXPECTED' }), '미도착 상태로 되돌렸습니다')}>미방문 취소</button>
+              <button onClick={() => c.run(() => c.repo.updateRequest(req.id, { status: 'EXPECTED' }), '미배부 상태로 되돌렸습니다')}>미방문 취소</button>
             )}
           </div>
         </div>
