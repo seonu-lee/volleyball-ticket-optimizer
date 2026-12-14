@@ -27,6 +27,17 @@ export interface Personnel {
   id: string;
   name: string;
   role: string;
+  seq: number; // 명단 순번
+  active: boolean; // 현재 선수단 소속
+}
+
+/** 경기별 요청 숫자 입력 한 줄 */
+export interface RequestNumbers {
+  personnel_id: string;
+  request_id: string | null;
+  cheer: number;
+  family: number;
+  note: string;
 }
 
 export interface MatchRequest {

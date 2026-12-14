@@ -3,7 +3,7 @@ import type { SeatRef } from '../engine/parser';
 import { parseComposition } from '../engine/parser';
 import type {
   Allocation, AuditLog, ExtraIssue, FamilyEntry, InventoryCount, Match, MatchData, MatchRequest,
-  NewRequest, Personnel, RecommendationLog, RequestGroup, Ticket, TicketStatus,
+  NewRequest, Personnel, RecommendationLog, RequestGroup, RequestNumbers, Ticket, TicketStatus,
 } from './types';
 
 export interface AllocateGroup {
@@ -22,6 +22,9 @@ export interface Repo {
   removeTickets(matchId: string, ids: string[]): Promise<void>;
   deleteMatch(matchId: string): Promise<void>;
   addRequests(matchId: string, reqs: NewRequest[]): Promise<void>;
+  saveRequestNumbers(matchId: string, rows: RequestNumbers[]): Promise<void>;
+  addPersonnel(name: string, role: string): Promise<void>;
+  updatePersonnel(id: string, patch: Partial<Personnel>): Promise<void>;
   updateRequest(id: string, patch: Partial<MatchRequest>): Promise<void>;
   allocate(matchId: string, requestId: string, groups: AllocateGroup[]): Promise<void>;
   cancelAllocation(matchId: string, requestId: string): Promise<void>;
@@ -35,6 +38,8 @@ export interface Repo {
 
 export const uid = () => crypto.randomUUID();
 export const now = () => new Date().toISOString();
+
+export const groupsFrom = (note: string, cheer: number) => parseComposition(note, cheer) ?? (cheer > 0 ? [cheer] : []);
 
 export function buildRequest(matchId: string, personnelId: string, r: NewRequest): MatchRequest {
   const comp = parseComposition(r.note, r.cheer);
@@ -116,7 +121,7 @@ export class LocalRepo implements Repo {
     return {
       match,
       tickets: s.tickets.filter((t) => t.match_id === id),
-      personnel: s.personnel.filter((p) => pIds.has(p.id)),
+      personnel: s.personnel.filter((p) => p.active !== false || pIds.has(p.id)),
       requests,
       groups: s.groups.filter((g) => reqIds.has(g.request_id)),
       allocations: s.allocations.filter((a) => a.match_id === id),
@@ -165,11 +170,44 @@ export class LocalRepo implements Repo {
     this.log(null, 'match', matchId, 'delete');
     this.save();
   }
+  private nextSeq() {
+    return Math.max(0, ...this.s.personnel.map((p) => (p.seq ?? 0) < 999 ? p.seq ?? 0 : 0)) + 1;
+  }
+  async saveRequestNumbers(matchId: string, rows: RequestNumbers[]) {
+    for (const x of rows) {
+      const r = x.request_id ? this.s.requests.find((q) => q.id === x.request_id) : undefined;
+      if (r) {
+        r.cheer_requested = x.cheer;
+        r.family_requested = x.family;
+        r.note = x.note;
+        r.expected_groups = groupsFrom(x.note, x.cheer);
+        r.front_requested = /앞/.test(x.note) || r.front_requested;
+      } else {
+        const p = this.s.personnel.find((q) => q.id === x.personnel_id)!;
+        this.s.requests.push(buildRequest(matchId, p.id, { name: p.name, role: p.role, cheer: x.cheer, family: x.family, note: x.note, source: 'ROSTER' }));
+      }
+    }
+    this.log(matchId, 'request', '-', 'numbers', { count: rows.length });
+    this.save();
+  }
+  async addPersonnel(name: string, role: string) {
+    const ex = this.s.personnel.find((p) => p.name === name && p.role === role);
+    if (ex) ex.active = true;
+    else this.s.personnel.push({ id: uid(), name, role, seq: this.nextSeq(), active: true });
+    this.log(null, 'personnel', name, 'add', { role });
+    this.save();
+  }
+  async updatePersonnel(id: string, patch: Partial<Personnel>) {
+    const p = this.s.personnel.find((x) => x.id === id);
+    if (p) Object.assign(p, patch);
+    this.log(null, 'personnel', id, 'update', patch);
+    this.save();
+  }
   async addRequests(matchId: string, reqs: NewRequest[]) {
     for (const r of reqs) {
       let p = this.s.personnel.find((x) => x.name === r.name && x.role === r.role);
       if (!p) {
-        p = { id: uid(), name: r.name, role: r.role };
+        p = { id: uid(), name: r.name, role: r.role, seq: this.nextSeq(), active: true };
         this.s.personnel.push(p);
       }
       const req = buildRequest(matchId, p.id, r);

@@ -1,17 +1,192 @@
-// 관계자 명단: 엑셀/CSV 업로드 또는 표 붙여넣기, 요청 수정
-import { useState } from 'react';
+// 명단: 고정 선수단 명단에 경기별 응원석/가족석/비고 숫자만 입력
+import { useMemo, useRef, useState } from 'react';
 import type { Ctx } from './ctx';
-import { fmtGroups, nameOf, parseGroups } from './ctx';
 import { parsePastedTable, parseQuickLines, parseRosterFile, type RosterParse } from '../data/roster';
-import { STATUS } from './Distribute';
+import type { Personnel, RequestNumbers } from '../data/types';
+
+interface Cell {
+  cheer: string;
+  family: string;
+  note: string;
+}
+
+const num = (v: string) => Number(v.replace(/[^\d]/g, '')) || 0;
 
 export function RosterTab(c: Ctx) {
   const { data } = c;
-  const [paste, setPaste] = useState('');
-  const [quick, setQuick] = useState('');
-  const [parsed, setParsed] = useState<RosterParse | null>(null);
-  const [edit, setEdit] = useState<string | null>(null);
+  const people = useMemo(
+    () => [...data.personnel].sort((a, b) => (a.seq ?? 999) - (b.seq ?? 999) || a.name.localeCompare(b.name)),
+    [data.personnel],
+  );
+  const reqOf = useMemo(() => {
+    const m = new Map<string, (typeof data.requests)[number]>();
+    for (const r of data.requests) if (r.source === 'ROSTER' && !m.has(r.personnel_id)) m.set(r.personnel_id, r);
+    return m;
+  }, [data.requests]);
+  const rosterPeople = people.filter((p) => p.active !== false || reqOf.has(p.id));
+  const onsite = data.requests.filter((r) => r.source === 'ONSITE');
 
+  const initial = () => {
+    const m: Record<string, Cell> = {};
+    for (const p of rosterPeople) {
+      const r = reqOf.get(p.id);
+      m[p.id] = { cheer: r?.cheer_requested ? String(r.cheer_requested) : '', family: r?.family_requested ? String(r.family_requested) : '', note: r?.note ?? '' };
+    }
+    return m;
+  };
+  const [cells, setCells] = useState<Record<string, Cell>>(initial);
+  const inputs = useRef<(HTMLInputElement | null)[]>([]);
+
+  const dirty = rosterPeople.filter((p) => {
+    const r = reqOf.get(p.id);
+    const x = cells[p.id] ?? { cheer: '', family: '', note: '' };
+    if (!r) return true; // 이번 경기 요청이 아직 없음 → 저장 시 생성
+    return num(x.cheer) !== r.cheer_requested || num(x.family) !== r.family_requested || x.note.trim() !== r.note;
+  });
+  const sumCheer = rosterPeople.reduce((a, p) => a + num(cells[p.id]?.cheer ?? ''), 0);
+  const sumFam = rosterPeople.reduce((a, p) => a + num(cells[p.id]?.family ?? ''), 0);
+
+  const set = (id: string, k: keyof Cell, v: string) => setCells((prev) => ({ ...prev, [id]: { ...(prev[id] ?? { cheer: '', family: '', note: '' }), [k]: v } }));
+  const next = (i: number) => (e: React.KeyboardEvent) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      inputs.current[i + 1]?.focus();
+    }
+  };
+
+  const save = () =>
+    c.run(async () => {
+      const rows: RequestNumbers[] = dirty.map((p) => {
+        const x = cells[p.id] ?? { cheer: '', family: '', note: '' };
+        return { personnel_id: p.id, request_id: reqOf.get(p.id)?.id ?? null, cheer: num(x.cheer), family: num(x.family), note: x.note.trim() };
+      });
+      await c.repo.saveRequestNumbers(data.match.id, rows);
+    }, '명단을 저장했습니다');
+
+  let idx = 0;
+  return (
+    <div>
+      <div className="card">
+        <h2>이번 경기 요청</h2>
+        <p className="small mute" style={{ margin: '0 0 8px' }}>
+          종이 명단을 위에서부터 보며 응원석, 가족석, 비고만 입력합니다. 0은 비워두면 됩니다. Enter를 누르면 다음 칸으로 이동합니다.
+        </p>
+        {rosterPeople.length === 0 && <p className="mute">선수단 명단이 없습니다. 아래 선수단 명단 관리에서 먼저 등록하세요.</p>}
+        <div className="grid-head">
+          <span>순번 / 이름</span>
+          <span>응원</span>
+          <span>가족</span>
+          <span>비고</span>
+        </div>
+        {rosterPeople.map((p, i) => {
+          const x = cells[p.id] ?? { cheer: '', family: '', note: '' };
+          const r = reqOf.get(p.id);
+          const a = idx++;
+          const b = idx++;
+          const n = idx++;
+          return (
+            <div className={`grid-row ${p.active === false ? 'inactive' : ''}`} key={p.id}>
+              <span className="who">
+                <b>{i + 1}. {p.name}</b>
+                <small className="mute">{p.role}{r && r.status !== 'EXPECTED' ? ' / 배부 진행됨' : ''}</small>
+              </span>
+              <input ref={(el) => { inputs.current[a] = el; }} inputMode="numeric" enterKeyHint="next" aria-label={`${p.name} 응원석`} value={x.cheer} onChange={(e) => set(p.id, 'cheer', e.target.value)} onKeyDown={next(a)} />
+              <input ref={(el) => { inputs.current[b] = el; }} inputMode="numeric" enterKeyHint="next" aria-label={`${p.name} 가족석`} value={x.family} onChange={(e) => set(p.id, 'family', e.target.value)} onKeyDown={next(b)} />
+              <input ref={(el) => { inputs.current[n] = el; }} enterKeyHint="next" aria-label={`${p.name} 비고`} value={x.note} onChange={(e) => set(p.id, 'note', e.target.value)} onKeyDown={next(n)} />
+            </div>
+          );
+        })}
+        {onsite.length > 0 && (
+          <p className="small mute">
+            현장 추가 {onsite.length}명 (응원 {onsite.reduce((s, r) => s + r.cheer_requested, 0)} / 가족 {onsite.reduce((s, r) => s + r.family_requested, 0)})은 합계에 포함되지 않습니다.
+          </p>
+        )}
+      </div>
+
+      <div className="savebar">
+        <span>
+          응원 <b>{sumCheer}</b> / 가족 <b>{sumFam}</b> / 합계 <b>{sumCheer + sumFam}</b>
+        </span>
+        <button className="primary" disabled={!dirty.length} onClick={save}>
+          {dirty.length ? `저장 (${dirty.length}명)` : '저장됨'}
+        </button>
+      </div>
+
+      <details className="card">
+        <summary><b>선수단 명단 관리</b></summary>
+        <Squad c={c} people={people} />
+      </details>
+
+      <details className="card">
+        <summary><b>다른 방법으로 입력</b></summary>
+        <OtherInputs c={c} />
+      </details>
+    </div>
+  );
+}
+
+function Squad({ c, people }: { c: Ctx; people: Personnel[] }) {
+  const [name, setName] = useState('');
+  const [role, setRole] = useState('선수');
+  const active = people.filter((p) => p.active !== false);
+  const inactive = people.filter((p) => p.active === false);
+  const move = (i: number, d: number) => {
+    const a = active[i];
+    const b = active[i + d];
+    if (!a || !b) return;
+    c.run(async () => {
+      // 순번을 위치 기준으로 다시 매겨 맞바꾼다
+      await c.repo.updatePersonnel(a.id, { seq: i + d + 1 });
+      await c.repo.updatePersonnel(b.id, { seq: i + 1 });
+    });
+  };
+  const renumber = () =>
+    c.run(async () => {
+      for (let i = 0; i < active.length; i++) if (active[i].seq !== i + 1) await c.repo.updatePersonnel(active[i].id, { seq: i + 1 });
+    }, '순번을 정리했습니다');
+  return (
+    <div className="list" style={{ marginTop: 8 }}>
+      <p className="small mute" style={{ margin: 0 }}>순번과 이름, 직책은 경기마다 그대로 유지됩니다. 영입/이적이 있을 때만 수정하세요.</p>
+      {active.map((p, i) => (
+        <div className="row" key={p.id} style={{ flexWrap: 'nowrap', gap: 6 }}>
+          <span className="small" style={{ flex: '1 1 auto' }}>
+            {i + 1}. <b>{p.name}</b> <span className="mute">{p.role}</span>
+          </span>
+          <button className="mini" disabled={i === 0} onClick={() => move(i, -1)} aria-label="위로">↑</button>
+          <button className="mini" disabled={i === active.length - 1} onClick={() => move(i, 1)} aria-label="아래로">↓</button>
+          <button className="mini" onClick={() => c.run(() => c.repo.updatePersonnel(p.id, { active: false }), `${p.name} 명단에서 제외`)}>제외</button>
+        </div>
+      ))}
+      <div className="row">
+        <input placeholder="이름" value={name} onChange={(e) => setName(e.target.value)} style={{ flex: '2 1 120px' }} />
+        <input placeholder="직책" value={role} onChange={(e) => setRole(e.target.value)} style={{ flex: '1 1 80px' }} />
+        <button
+          disabled={!name.trim()}
+          onClick={() => c.run(async () => { await c.repo.addPersonnel(name.trim(), role.trim()); setName(''); }, `${name.trim()} 추가`)}
+        >
+          추가
+        </button>
+      </div>
+      <button onClick={renumber}>순번 1부터 다시 매기기</button>
+      {inactive.length > 0 && (
+        <div className="small mute">
+          제외된 인원:{' '}
+          {inactive.map((p) => (
+            <button key={p.id} className="mini" style={{ margin: 2 }} onClick={() => c.run(() => c.repo.updatePersonnel(p.id, { active: true }), `${p.name} 복귀`)}>
+              {p.name} 복귀
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OtherInputs({ c }: { c: Ctx }) {
+  const { data } = c;
+  const [quick, setQuick] = useState('');
+  const [paste, setPaste] = useState('');
+  const [parsed, setParsed] = useState<RosterParse | null>(null);
   const onFile = async (f?: File) => {
     if (!f) return;
     try {
@@ -20,123 +195,68 @@ export function RosterTab(c: Ctx) {
       c.toast('파일을 읽지 못했습니다. 엑셀 또는 CSV 파일인지 확인하세요.');
     }
   };
-  const total = data.requests.filter((r) => r.source === 'ROSTER').reduce((a, r) => a + r.cheer_requested, 0);
-
-  return (
-    <div>
-      <div className="card list">
-        <h2>명단 등록</h2>
-        <p className="small mute" style={{ margin: 0 }}>
-          비고에 <code>9+8+7</code>처럼 적힌 값은 일행 구성으로 인식합니다. 파일과 표 붙여넣기는 머리글에 이름(성명), 직책, 응원석, 가족석, 비고 열이 필요합니다.
-        </p>
-        <h3 style={{ marginTop: 4 }}>빠른 입력</h3>
-        <p className="small mute" style={{ margin: 0 }}>
-          한 줄에 한 명씩 <code>이름 직책 응원석 가족석 비고</code> 순서로 띄어 씁니다. 직책, 가족석, 비고는 생략할 수 있습니다.
-        </p>
-        <textarea value={quick} onChange={(e) => setQuick(e.target.value)} placeholder={'선수A 선수 6 4 4+2\n코치B 코치 4\n선수C 3 2'} />
-        <button onClick={() => setParsed(parseQuickLines(quick))} disabled={!quick.trim()}>미리보기</button>
-        <details>
-          <summary className="small">엑셀/CSV 파일 업로드</summary>
-          <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => onFile(e.target.files?.[0])} aria-label="명단 파일" />
-        </details>
-        <details>
-          <summary className="small">엑셀 표 붙여넣기</summary>
-          <textarea value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'이름\t직책\t응원석\t가족석\t비고\n선수A\t선수\t6\t4\t4+2'} />
-          <button onClick={() => setParsed(parsePastedTable(paste))}>읽기</button>
-        </details>
-        {parsed && (
-          <div>
-            {parsed.errors.map((e, i) => <div key={i} className="err small">{e}</div>)}
-            <p className="small">
-              <b>{parsed.rows.length}명</b>, 응원석 합계 <b>{parsed.rows.reduce((a, r) => a + r.cheer, 0)}</b>, 가족석 합계 <b>{parsed.rows.reduce((a, r) => a + r.family, 0)}</b>
-            </p>
-            <div style={{ maxHeight: 240, overflow: 'auto' }}>
-              <table>
-                <thead><tr><th>이름</th><th>직책</th><th>응원</th><th>가족</th><th>비고</th></tr></thead>
-                <tbody>
-                  {parsed.rows.map((r, i) => (
-                    <tr key={i}><td>{r.name}</td><td>{r.role}</td><td>{r.cheer}</td><td>{r.family}</td><td>{r.note}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <div className="row" style={{ marginTop: 8 }}>
-              <button onClick={() => setParsed(null)}>취소</button>
-              <button
-                className="primary"
-                disabled={!parsed.rows.length}
-                onClick={() => c.run(async () => { await c.repo.addRequests(data.match.id, parsed.rows); setParsed(null); setPaste(''); setQuick(''); }, `${parsed.rows.length}명을 등록했습니다`)}
-              >
-                {parsed.rows.length}명 등록
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      <div className="card">
-        <h2>등록된 명단</h2>
-        <p className="small mute">명단 응원석 합계 {total}석 / 보유 티켓 {data.tickets.length}장</p>
-        <div className="list">
-          {data.requests.map((r) => {
-            const p = nameOf(data, r.personnel_id);
-            const fam = data.familyEntries.filter((f) => f.request_id === r.id).reduce((a, f) => a + f.entered_count, 0);
-            return (
-              <div key={r.id} style={{ borderBottom: '1px solid var(--line)', paddingBottom: 8 }}>
-                <div className="row" style={{ justifyContent: 'space-between' }}>
-                  <span style={{ flex: '1 1 60%' }}>
-                    <b>{p?.name}</b> <span className="small mute">{p?.role}{r.source === 'ONSITE' ? ' / 현장' : ''}</span>
-                    <br />
-                    <span className="small mute">
-                      응원 {r.cheer_requested} ({fmtGroups(r.expected_groups)}) / 가족 {r.family_requested}{fam ? ` (입장 ${fam})` : ''}
-                    </span>
-                  </span>
-                  <span className={`chip ${r.status}`} style={{ flex: 'none' }}>{STATUS[r.status]}</span>
-                  <button style={{ flex: 'none' }} onClick={() => setEdit(edit === r.id ? null : r.id)}>수정</button>
-                </div>
-                {edit === r.id && <EditRow c={c} id={r.id} done={() => setEdit(null)} />}
-              </div>
-            );
-          })}
-          {!data.requests.length && <p className="mute">등록된 명단이 없습니다.</p>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function EditRow({ c, id, done }: { c: Ctx; id: string; done: () => void }) {
-  const r = c.data.requests.find((x) => x.id === id)!;
-  const [g, setG] = useState(r.expected_groups.join('+'));
-  const [fam, setFam] = useState(String(r.family_requested));
-  const groups = parseGroups(g);
   return (
     <div className="list" style={{ marginTop: 8 }}>
-      <label className="small mute">명단 기준 일행 구성 (예: 4+2)</label>
-      <input inputMode="numeric" value={g} onChange={(e) => setG(e.target.value)} />
-      <label className="small mute">가족석</label>
-      <input inputMode="numeric" value={fam} onChange={(e) => setFam(e.target.value)} />
-      <div className="row">
-        {r.status !== 'CANCELLED' ? (
-          <button className="danger" onClick={() => c.run(async () => { await c.repo.updateRequest(id, { status: 'CANCELLED' }); done(); }, '요청을 취소했습니다')} disabled={r.status === 'ALLOCATED'}>
-            요청 취소
-          </button>
-        ) : (
-          <button onClick={() => c.run(async () => { await c.repo.updateRequest(id, { status: 'EXPECTED' }); done(); }, '요청을 복구했습니다')}>요청 복구</button>
-        )}
-        <button
-          className="primary"
-          disabled={!groups.length}
-          onClick={() =>
-            c.run(async () => {
-              await c.repo.updateRequest(id, { expected_groups: groups, cheer_requested: groups.reduce((a, b) => a + b, 0), family_requested: Number(fam) || 0 });
-              done();
-            }, '저장했습니다')
-          }
-        >
-          저장
-        </button>
-      </div>
+      <p className="small mute" style={{ margin: 0 }}>
+        처음 선수단을 등록할 때 편리합니다. 새 이름은 선수단 명단 끝에 순서대로 추가됩니다. 비고의 <code>9+8+7</code>은 일행 구성으로 인식합니다.
+      </p>
+      <h3>빠른 입력</h3>
+      <p className="small mute" style={{ margin: 0 }}>한 줄에 한 명씩 <code>이름 직책 응원석 가족석 비고</code> 순서로 띄어 씁니다.</p>
+      <textarea value={quick} onChange={(e) => setQuick(e.target.value)} placeholder={'선수A 선수 6 4 4+2\n코치B 코치 4\n선수C 선수 0 0'} />
+      <button onClick={() => setParsed(parseQuickLines(quick))} disabled={!quick.trim()}>미리보기</button>
+      <h3>엑셀/CSV 파일</h3>
+      <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => onFile(e.target.files?.[0])} aria-label="명단 파일" />
+      <h3>엑셀 표 붙여넣기</h3>
+      <textarea value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'이름\t직책\t응원석\t가족석\t비고\n선수A\t선수\t6\t4\t4+2'} />
+      <button onClick={() => setParsed(parsePastedTable(paste))} disabled={!paste.trim()}>읽기</button>
+      {parsed && (
+        <div>
+          {parsed.errors.map((e, i) => <div key={i} className="err small">{e}</div>)}
+          <p className="small">
+            <b>{parsed.rows.length}명</b> / 응원 <b>{parsed.rows.reduce((a, r) => a + r.cheer, 0)}</b> / 가족 <b>{parsed.rows.reduce((a, r) => a + r.family, 0)}</b>
+          </p>
+          <div style={{ maxHeight: 240, overflow: 'auto' }}>
+            <table>
+              <thead><tr><th>이름</th><th>직책</th><th>응원</th><th>가족</th><th>비고</th></tr></thead>
+              <tbody>
+                {parsed.rows.map((r, i) => (
+                  <tr key={i}><td>{r.name}</td><td>{r.role}</td><td>{r.cheer}</td><td>{r.family}</td><td>{r.note}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="row" style={{ marginTop: 8 }}>
+            <button onClick={() => setParsed(null)}>취소</button>
+            <button
+              className="primary"
+              disabled={!parsed.rows.length}
+              onClick={() =>
+                c.run(async () => {
+                  // 이미 이번 경기 요청이 있는 사람은 숫자만 갱신, 없는 사람은 새로 등록
+                  const have = new Map(data.requests.filter((r) => r.source === 'ROSTER').map((r) => [r.personnel_id, r.id]));
+                  const known = new Map(data.personnel.map((p) => [`${p.name}|${p.role}`, p.id]));
+                  const upd: RequestNumbers[] = [];
+                  const add = parsed.rows.filter((r) => {
+                    const pid = known.get(`${r.name}|${r.role}`);
+                    if (pid && have.has(pid)) {
+                      upd.push({ personnel_id: pid, request_id: have.get(pid)!, cheer: r.cheer, family: r.family, note: r.note });
+                      return false;
+                    }
+                    return true;
+                  });
+                  if (upd.length) await c.repo.saveRequestNumbers(data.match.id, upd);
+                  if (add.length) await c.repo.addRequests(data.match.id, add);
+                  setParsed(null);
+                  setQuick('');
+                  setPaste('');
+                }, `${parsed.rows.length}명을 반영했습니다`)
+              }
+            >
+              {parsed.rows.length}명 반영
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

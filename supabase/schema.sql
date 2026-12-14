@@ -44,6 +44,9 @@ create table if not exists personnel (
   role text not null default '',
   unique (name, role)
 );
+-- 선수단 고정 명단: 순번과 현재 소속 여부 (경기마다 다시 입력하지 않기 위해)
+alter table personnel add column if not exists seq int not null default 999;
+alter table personnel add column if not exists active boolean not null default true;
 
 -- 경기별 요청
 create table if not exists match_requests (

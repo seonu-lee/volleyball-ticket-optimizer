@@ -1,9 +1,9 @@
 // SupabaseRepo: 클라우드 PostgreSQL에 저장. 배부/취소/마감은 DB 함수(트랜잭션)로 처리한다.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Repo, AllocateGroup } from './repo';
-import { LocalRepo, buildRequest } from './repo';
+import { LocalRepo, buildRequest, groupsFrom } from './repo';
 import type { SeatRef } from '../engine/parser';
-import type { Match, MatchData, MatchRequest, NewRequest, RecommendationLog, TicketStatus } from './types';
+import type { Match, MatchData, MatchRequest, NewRequest, Personnel, RecommendationLog, RequestNumbers, TicketStatus } from './types';
 
 const URL = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const KEY = import.meta.env.VITE_SUPABASE_KEY as string | undefined;
@@ -59,16 +59,16 @@ export class SupabaseRepo implements Repo {
     ]);
     const reqs = check(requests) as MatchRequest[];
     const reqIds = reqs.map((r) => r.id);
-    const pIds = [...new Set(reqs.map((r) => r.personnel_id))];
-    const [personnel, groups, family] = await Promise.all([
-      pIds.length ? sb.from('personnel').select('*').in('id', pIds) : Promise.resolve({ data: [], error: null }),
+    const pIds = new Set(reqs.map((r) => r.personnel_id));
+    const [personnelAll, groups, family] = await Promise.all([
+      sb.from('personnel').select('*').order('seq'),
       reqIds.length ? sb.from('request_groups').select('*').in('request_id', reqIds) : Promise.resolve({ data: [], error: null }),
       reqIds.length ? sb.from('family_entries').select('*').in('request_id', reqIds) : Promise.resolve({ data: [], error: null }),
     ]);
     return {
       match: check(match),
       tickets: check(tickets),
-      personnel: check(personnel),
+      personnel: (check(personnelAll) as Personnel[]).filter((p) => p.active || pIds.has(p.id)),
       requests: reqs,
       groups: check(groups),
       allocations: check(allocations),
@@ -96,10 +96,49 @@ export class SupabaseRepo implements Repo {
     check(await this.sb.from('matches').delete().eq('id', matchId));
     await this.audit(null, 'match', matchId, 'delete');
   }
+  private async nextSeq() {
+    const r = check(await this.sb.from('personnel').select('seq').lt('seq', 999).order('seq', { ascending: false }).limit(1)) as { seq: number }[];
+    return (r[0]?.seq ?? 0) + 1;
+  }
+  async saveRequestNumbers(matchId: string, rows: RequestNumbers[]) {
+    const upd = rows.filter((x) => x.request_id);
+    for (const x of upd) {
+      check(
+        await this.sb
+          .from('match_requests')
+          .update({ cheer_requested: x.cheer, family_requested: x.family, note: x.note, expected_groups: groupsFrom(x.note, x.cheer) })
+          .eq('id', x.request_id!),
+      );
+    }
+    const ins = rows.filter((x) => !x.request_id);
+    if (ins.length) {
+      const ps = check(await this.sb.from('personnel').select('*').in('id', ins.map((x) => x.personnel_id))) as Personnel[];
+      const recs = ins.map((x) => {
+        const p = ps.find((q) => q.id === x.personnel_id)!;
+        const { id: _id, ...rest } = buildRequest(matchId, p.id, { name: p.name, role: p.role, cheer: x.cheer, family: x.family, note: x.note, source: 'ROSTER' });
+        void _id;
+        return rest;
+      });
+      check(await this.sb.from('match_requests').insert(recs));
+    }
+    await this.audit(matchId, 'request', '-', 'numbers', { count: rows.length });
+  }
+  async addPersonnel(name: string, role: string) {
+    const ex = check(await this.sb.from('personnel').select('id').eq('name', name).eq('role', role)) as { id: string }[];
+    if (ex.length) check(await this.sb.from('personnel').update({ active: true }).eq('id', ex[0].id));
+    else check(await this.sb.from('personnel').insert({ name, role, seq: await this.nextSeq() }));
+    await this.audit(null, 'personnel', name, 'add', { role });
+  }
+  async updatePersonnel(id: string, patch: Partial<Personnel>) {
+    check(await this.sb.from('personnel').update(patch).eq('id', id));
+    await this.audit(null, 'personnel', id, 'update', patch);
+  }
   async addRequests(matchId: string, reqs: NewRequest[]) {
-    const people = check(
-      await this.sb.from('personnel').upsert(reqs.map((r) => ({ name: r.name, role: r.role })), { onConflict: 'name,role' }).select(),
-    ) as { id: string; name: string; role: string }[];
+    const known = check(await this.sb.from('personnel').select('*')) as Personnel[];
+    let seq = await this.nextSeq();
+    const fresh = reqs.filter((r) => !known.some((k) => k.name === r.name && k.role === r.role));
+    if (fresh.length) check(await this.sb.from('personnel').insert(fresh.map((r) => ({ name: r.name, role: r.role, seq: seq++ }))));
+    const people = check(await this.sb.from('personnel').select('*')) as Personnel[];
     const rows = reqs.map((r) => {
       const p = people.find((x) => x.name === r.name && x.role === r.role)!;
       const { id: _id, ...rest } = buildRequest(matchId, p.id, r);

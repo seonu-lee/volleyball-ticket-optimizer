@@ -132,7 +132,7 @@ function Main({ repo }: { repo: Repo }) {
 
       {tab === '배부' && <Distribute {...ctx} />}
       {tab === '좌석' && <SeatsTab {...ctx} />}
-      {tab === '명단' && <RosterTab {...ctx} />}
+      {tab === '명단' && <RosterTab key={`${data.match.id}-${data.requests.length}-${data.personnel.length}`} {...ctx} />}
       {tab === '현황' && <StatusTab {...ctx} />}
 
       {msg && <div className="toast" role="status">{msg}</div>}
