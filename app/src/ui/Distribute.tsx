@@ -6,7 +6,7 @@ import { blocksOf, pendingGroups, peopleOf, seatsOfRequest } from '../data/selec
 import { recommend, type Condition, type RecommendResult } from '../engine/recommend';
 import { SeatMap, LEGEND } from './SeatMap';
 import { formatSeats } from '../engine/parser';
-import type { MatchRequest } from '../data/types';
+import type { MatchData, MatchRequest } from '../data/types';
 
 const COND: { v: Condition; label: string }[] = [
   { v: 'A', label: '일행별 연석' },
@@ -22,9 +22,11 @@ export function Distribute(c: Ctx) {
 
   const list = useMemo(() => {
     const order = { ARRIVED: 0, EXPECTED: 1, ALLOCATED: 2, NO_SHOW: 3, CANCELLED: 4 };
+    // 진행 중 → 요청 없음 → 미방문/취소 → 배부/입장 완료 순
+    const rank = (r: MatchRequest) => (progress(data, r).done ? 3 : none(r) ? 1 : r.status === 'NO_SHOW' || r.status === 'CANCELLED' ? 2 : 0);
     return data.requests
       .filter((r) => !q || (nameOf(data, r.personnel_id)?.name ?? '').includes(q.trim()))
-      .sort((a, b) => Number(none(a)) - Number(none(b)) || order[a.status] - order[b.status] || a.personnel_id.localeCompare(b.personnel_id) || (a.source === 'ROSTER' ? -1 : 1));
+      .sort((a, b) => rank(a) - rank(b) || order[a.status] - order[b.status] || a.personnel_id.localeCompare(b.personnel_id) || (a.source === 'ROSTER' ? -1 : 1));
   }, [data, q]);
 
   const req = data.requests.find((r) => r.id === sel);
@@ -49,7 +51,7 @@ export function Distribute(c: Ctx) {
                   {r.actual_groups ? ` / 실제 ${fmtGroups(r.actual_groups)}` : ''}
                 </span>
               </span>
-              <span className={`chip ${none(r) ? 'NONE' : r.status}`}>{none(r) ? '요청 없음' : statusLabel(r, data.familyEntries.some((f) => f.request_id === r.id))}</span>
+              <Chips d={data} r={r} />
             </button>
           );
         })}
@@ -69,6 +71,51 @@ const none = (r: MatchRequest) => r.source === 'ROSTER' && r.status === 'EXPECTE
 export const familyOnlyDone = (r: MatchRequest, entered: boolean) =>
   r.cheer_requested === 0 && !(r.actual_groups ?? []).length && (r.status === 'ALLOCATED' || (r.status === 'EXPECTED' && entered));
 export const statusLabel = (r: MatchRequest, entered = false) => (familyOnlyDone(r, entered) ? '입장 완료' : STATUS[r.status]);
+
+type ChipInfo = { label: string; cls: string };
+/**
+ * 응원석과 가족석을 따로 판단한다.
+ * 응원석: 받은 좌석 수가 명단 요청 수 이상이어야 "배부 완료", 모자라면 "배부 4/5".
+ * 가족석: 입장 인원이 요청 수 이상이어야 "입장 완료", 모자라면 "입장 3/5".
+ * 둘 다 있는 사람은 둘 다 채워야 완료로 보고 목록 맨 아래로 내린다.
+ */
+export function progress(d: MatchData, r: MatchRequest): { chips: ChipInfo[]; done: boolean } {
+  if (none(r)) return { chips: [{ label: '요청 없음', cls: 'NONE' }], done: false };
+  const hasCheer = r.cheer_requested > 0 || (r.actual_groups ?? []).length > 0;
+  const hasFamily = r.family_requested > 0;
+  const chips: ChipInfo[] = [];
+  let done = true;
+
+  if (hasCheer) {
+    if (r.status === 'ALLOCATED') {
+      const seats = seatsOfRequest(d, r.id).length;
+      if (seats >= r.cheer_requested) chips.push({ label: '배부 완료', cls: 'DONE' });
+      else { chips.push({ label: `배부 ${seats}/${r.cheer_requested}`, cls: 'ARRIVED' }); done = false; }
+    } else { chips.push({ label: STATUS[r.status], cls: r.status }); done = false; }
+  }
+
+  if (hasFamily) {
+    const entered = d.familyEntries.filter((f) => f.request_id === r.id).reduce((a, f) => a + f.entered_count, 0);
+    if (entered >= r.family_requested) chips.push({ label: '입장 완료', cls: 'DONE' });
+    else {
+      done = false;
+      if (entered > 0) chips.push({ label: `입장 ${entered}/${r.family_requested}`, cls: 'ARRIVED' });
+      else if (hasCheer) chips.push({ label: '가족 미입장', cls: 'EXPECTED' });
+      else chips.push({ label: r.status === 'NO_SHOW' || r.status === 'CANCELLED' ? STATUS[r.status] : '미도착', cls: r.status === 'ALLOCATED' ? 'EXPECTED' : r.status });
+    }
+  }
+  if (!hasCheer && !hasFamily) { chips.push({ label: STATUS[r.status], cls: r.status }); done = r.status === 'ALLOCATED'; }
+  return { chips, done };
+}
+
+function Chips({ d, r }: { d: MatchData; r: MatchRequest }) {
+  const { chips } = progress(d, r);
+  return (
+    <span className="row" style={{ gap: 4, flex: 'none', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+      {chips.map((x) => <span key={x.label} className={`chip ${x.cls}`}>{x.label}</span>)}
+    </span>
+  );
+}
 
 export const STATUS: Record<MatchRequest['status'], string> = {
   EXPECTED: '미도착',
@@ -181,7 +228,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
             {p?.name} <span className="mute small">{p?.role}</span>
             {req.source === 'ONSITE' && <span className="chip" style={{ marginLeft: 6 }}>{req.note.includes('추가 요청') ? '추가 요청' : '현장'}</span>}
           </h2>
-          <span className={`chip ${req.status}`} style={{ flex: 'none' }}>{statusLabel(req, data.familyEntries.some((f) => f.request_id === req.id))}</span>
+          <Chips d={data} r={req} />
         </div>
         <p className="small mute" style={{ margin: 0 }}>
           응원석 {req.cheer_requested} / 가족석 {req.family_requested} / 명단 구성 {fmtGroups(req.expected_groups)}

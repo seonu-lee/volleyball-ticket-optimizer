@@ -55,6 +55,7 @@ h2 { font-size: 20px; } h3 { font-size: 16px; }
 .chip.EXPECTED { color: var(--mute); }
 .chip.ARRIVED { border-color: var(--warn); color: var(--warn); }
 .chip.ALLOCATED { border-color: var(--ok); color: var(--ok); }
+.chip.DONE { border-color: var(--ok); background: var(--ok); color: #fff; }
 .chip.NO_SHOW, .chip.CANCELLED { opacity: .6; text-decoration: line-through; }
 .seg { display: flex; gap: 6px; }
 .seg button { flex: 1; padding: 0 6px; font-size: 14px; }
