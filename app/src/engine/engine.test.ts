@@ -114,9 +114,27 @@ describe('연석 추천', () => {
     expect(r.shortage?.options.map((o) => o.qty)).toEqual([2, 4]);
   });
 
-  it('앞자리 요청은 앞쪽 열을 우선한다', () => {
-    const r = recommend(V, blocksOf('C1 9열 1-10\nS02 2열 1-5'), { groups: [4], condition: 'A', front: true }, []);
+  it('앞자리 요청: 같은 구역 안에서는 앞쪽 열을 우선한다', () => {
+    const r = recommend(V, blocksOf('S02 4열 1-10\nS02 2열 1-5'), { groups: [4], condition: 'A', front: true }, []);
     expect(r.candidates[0].pieces[0].row).toBe(2);
+  });
+
+  it('앞자리 요청: 구역 우선순위는 C1 > S02 > S01', () => {
+    const b = blocksOf('C1 4열 1-12\nS02 1열 1-17\nS01 1열 1-17');
+    const r = recommend(V, b, { groups: [2], condition: 'A', front: true }, []);
+    expect(r.candidates[0].pieces[0].section).toBe('C1');
+    expect(r.candidates[0].reasons[0]).toContain('앞자리 우선');
+  });
+
+  it('앞자리 요청: 같은 구역에서 가장 앞 후보와 더 중앙인 후보를 모두 준다', () => {
+    // S01은 번호 큰 쪽이 중앙. 1열(17석)보다 3열(19석)의 끝이 2칸 더 중앙 쪽으로 나와 있다
+    const b = blocksOf('S01 1열 1-17\nS01 3열 1-19');
+    const r = recommend(V, b, { groups: [2], condition: 'A', front: true }, []);
+    const [first, second] = r.candidates;
+    expect(first.pieces[0]).toMatchObject({ section: 'S01', row: 1, start: 16, end: 17 });
+    expect(second.pieces[0]).toMatchObject({ section: 'S01', row: 3, start: 18, end: 19 });
+    expect(second.reasons[0]).toContain('중앙 우선');
+    expect(second.center).toBeLessThan(first.center);
   });
 
   it('랜덤 추가발권 좌석이 들어오면 블록에 합쳐져 다시 연석이 된다', () => {

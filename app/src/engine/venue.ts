@@ -17,6 +17,8 @@ export interface SectionSpec {
   aliases: string[];
   align: Align;
   verified: boolean; // 배치도로 인접 관계를 확인했는지
+  frontRank: number; // 코트에 가까운 순서 (0이 가장 앞). 앞자리 요청 때 구역 우선순위
+  center: 'high' | 'low' | 'none'; // 열 안에서 코트 중앙에 가까운 쪽 (번호 큰 쪽 / 작은 쪽 / 상관없음)
 }
 
 export interface Venue {
@@ -32,9 +34,11 @@ const rowsOf = (section: string, counts: number[]): RowSpec[] =>
 export const DEFAULT_VENUE: Venue = {
   name: '수원체육관 응원존',
   sections: [
-    { id: 'C1', aliases: ['C01'], align: 'L', verified: true },
-    { id: 'S01', aliases: ['S1'], align: 'R', verified: true },
-    { id: 'S02', aliases: ['S2'], align: 'R', verified: true },
+    // 담당자 확인 (2026-12-15): C1이 코트 바로 앞이라 가장 우선, S02가 S01보다 중앙에 가까움.
+    // C1/S01은 번호 큰 쪽(배치도 왼쪽)이 코트 중앙 쪽, S02는 구역 자체가 중앙이라 상관없음
+    { id: 'C1', aliases: ['C01'], align: 'L', verified: true, frontRank: 0, center: 'high' },
+    { id: 'S02', aliases: ['S2'], align: 'R', verified: true, frontRank: 1, center: 'none' },
+    { id: 'S01', aliases: ['S1'], align: 'R', verified: true, frontRank: 2, center: 'high' },
   ],
   rows: [
     ...rowsOf('C1', [3, 7, 10, 12, 15, 17, 18, 19, 20, 20]),
@@ -78,3 +82,24 @@ export function isAdjacentInRow(venue: Venue, section: string, row: number, a: n
 }
 
 export const totalSeats = (venue: Venue) => venue.rows.reduce((s, r) => s + r.seats, 0);
+
+/** 앞자리 정도: (구역 우선순위, 열) → 작을수록 앞 */
+export function frontKey(venue: Venue, section: string, row: number): number {
+  return (getSection(venue, section)?.frontRank ?? 9) * 100 + row;
+}
+
+/** 중앙 정도: 구역 안에서 코트 중앙 쪽으로 가장 끝인 칸으로부터 몇 칸 떨어졌는지 (0이 가장 중앙).
+ *  열마다 좌석 수와 정렬이 달라서 번호가 아니라 칸 위치(colOf)로 비교한다 */
+export function centerDist(venue: Venue, section: string, row: number, start: number, end: number): number {
+  const sec = getSection(venue, section);
+  if (!sec || sec.center === 'none') return 0;
+  const rows = venue.rows.filter((r) => r.section === section);
+  // 중앙 쪽 끝 번호: 'high'면 각 열의 가장 큰 번호, 'low'면 1번
+  const edgeCols = rows.map((r) => colOf(venue, section, r.row, sec.center === 'high' ? r.seats : 1));
+  const cs = [colOf(venue, section, row, start), colOf(venue, section, row, end)];
+  // 중앙 쪽 방향 = 끝 칸들이 놓인 쪽
+  const toward = Math.sign(edgeCols.reduce((a, b) => a + b, 0) / edgeCols.length - colOf(venue, section, row, sec.center === 'high' ? 1 : (getRow(venue, section, row)?.seats ?? 1)));
+  const extreme = toward < 0 ? Math.min(...edgeCols) : Math.max(...edgeCols);
+  const nearest = toward < 0 ? Math.min(...cs) : Math.max(...cs);
+  return Math.abs(nearest - extreme);
+}

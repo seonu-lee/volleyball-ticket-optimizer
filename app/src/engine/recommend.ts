@@ -2,7 +2,7 @@
 // 목표: 지금 온 일행에게 연석을 주되, 아직 안 온 일행이 연석으로 앉을 가능성을 최대한 남긴다.
 // 방문 확률 데이터가 없으므로 명단의 미도착 일행은 모두 온다고 보고 평가한다 (DL-014).
 
-import type { Venue } from './venue';
+import { type Venue, frontKey, centerDist } from './venue';
 import { type Block, cutBlock, spanDistance } from './blocks';
 
 export type Condition = 'A' | 'B' | 'C';
@@ -39,6 +39,9 @@ export interface Candidate {
   pending: PendingFit;
   proximity: number; // 단위끼리 거리 합 (B에서 사용)
   frontRow: number; // 평균 열
+  front: number; // 앞자리 정도 (구역 순위*100 + 열, 인원 가중 평균). 작을수록 앞
+  center: number; // 중앙 정도 (중앙 쪽 끝에서 떨어진 칸 수, 인원 가중 평균). 작을수록 중앙
+  pick?: 'front' | 'center'; // 앞자리 요청 때 어떤 기준으로 뽑힌 후보인지
   waste: number; // 고른 블록에서 남는 자투리 합
   fragmentation: number; // 남는 블록 길이 제곱합 (클수록 큰 블록이 남음)
   reasons: string[];
@@ -89,14 +92,21 @@ interface Option {
   to: number;
 }
 
-function placementsFor(blocks: Block[], n: number, req: PartyRequest, useFront: boolean): Option[] {
+function placementsFor(blocks: Block[], n: number, req: PartyRequest, useFront: boolean, venue?: Venue): Option[] {
   const maxRow = req.frontMaxRow ?? 3;
   const opts: Option[] = [];
   for (const b of blocks) {
     if (b.len < n) continue;
-    if (useFront && b.row > maxRow) continue;
+    if (useFront && !venue && b.row > maxRow) continue; // 구역 정보가 없을 때만 열 번호로 거른다
     opts.push({ block: b, from: b.start, to: b.start + n - 1 });
     if (b.len > n) opts.push({ block: b, from: b.end - n + 1, to: b.end });
+  }
+  if (useFront && venue) {
+    // 앞자리 요청: 앞쪽(구역 순위, 열)과 중앙 쪽 자리를 먼저 본다
+    const f = (o: Option) => frontKey(venue, o.block.section, o.block.row);
+    const c = (o: Option) => centerDist(venue, o.block.section, o.block.row, o.from, o.to);
+    opts.sort((x, y) => f(x) - f(y) || c(x) - c(y));
+    return opts;
   }
   // 가지치기용 1차 정렬: 딱 맞는 블록, 앞쪽 열
   opts.sort((x, y) => x.block.len - n - (y.block.len - n) || x.block.row - y.block.row);
@@ -138,6 +148,8 @@ function evaluate(
     ),
     proximity: proximity + splitSpread,
     frontRow: sum(pieces.map((p) => p.row * p.size)) / Math.max(1, sum(pieces.map((p) => p.size))),
+    front: sum(pieces.map((p) => frontKey(venue, p.section, p.row) * p.size)) / Math.max(1, sum(pieces.map((p) => p.size))),
+    center: sum(pieces.map((p) => centerDist(venue, p.section, p.row, p.start, p.end) * p.size)) / Math.max(1, sum(pieces.map((p) => p.size))),
     waste,
     fragmentation: sum(remaining.map((b) => b.len * b.len)),
     reasons: [],
@@ -181,7 +193,7 @@ function searchContiguous(
       return;
     }
     const { n, i } = order[k];
-    for (const o of placementsFor(cur, n, req, useFront).slice(0, K)) {
+    for (const o of placementsFor(cur, n, req, useFront, venue).slice(0, useFront ? 24 : K)) {
       rec(
         k + 1,
         applyCut(cur, o),
@@ -300,6 +312,11 @@ function describe(c: Candidate, req: PartyRequest): string[] {
   if (req.condition === 'B' && c.unitSizes.length > 1) {
     r.push(c.proximity <= 2 ? '일행 간 바로 옆 또는 앞뒤 배치' : `일행 간 거리 점수 ${c.proximity}`);
   }
+  if (req.front) {
+    const head = c.pick === 'center' ? '중앙 우선' : c.pick === 'front' ? '앞자리 우선' : '';
+    const rows = [...new Set(c.pieces.map((p) => `${p.section} ${p.row}열`))].join(', ');
+    r.unshift(`${head ? head + ': ' : ''}${rows}, 중앙 쪽 끝에서 ${Math.round(c.center)}칸`);
+  }
   if (c.waste === 0 && c.contiguous) r.push('블록 크기와 인원이 일치해 남는 좌석 없음');
   return r;
 }
@@ -355,6 +372,30 @@ export function recommend(
   let cands: Candidate[] = [];
   if (req.front) cands = searchContiguous(venue, blocks, units, req, pending, true);
   if (!cands.length) cands = searchContiguous(venue, blocks, units, req, pending, false);
+  if (cands.length && req.front) {
+    // 앞자리 요청: 같은 구역에서 "가장 앞" 후보와 "가장 중앙" 후보를 모두 보여준다
+    const byFront = [...cands].sort(
+      (a, b) => a.blockCount - b.blockCount || a.front - b.front || a.center - b.center || b.pending.people - a.pending.people || a.waste - b.waste,
+    );
+    const best = byFront[0];
+    const sec = best.pieces[0].section;
+    const maxRow = req.frontMaxRow ?? 3;
+    const byCenter = cands
+      .filter((x) => x.blockCount === best.blockCount && x.pieces.every((p) => p.section === sec && p.row <= Math.max(maxRow, best.frontRow)))
+      .sort((a, b) => a.center - b.center || a.front - b.front || b.pending.people - a.pending.people || a.waste - b.waste);
+    const seen = new Set<string>();
+    const picks: Candidate[] = [];
+    const add = (x: Candidate | undefined, pick?: 'front' | 'center') => {
+      if (!x || seen.has(sig(x)) || picks.length >= top) return;
+      seen.add(sig(x));
+      picks.push({ ...x, pick });
+    };
+    add(best, 'front');
+    add(byCenter.find((x) => !seen.has(sig(x)) && x.center < best.center), 'center');
+    for (const x of byFront) add(x);
+    const out = picks.map((c) => ({ ...c, reasons: describe(c, req) }));
+    return { status: 'OK', candidates: out };
+  }
   if (cands.length) {
     const out = finish(cands);
     if (req.front && out.length && out[0].frontRow > (req.frontMaxRow ?? 3)) out[0].reasons.push('앞쪽 열에 연석이 없어 다른 열로 추천');
