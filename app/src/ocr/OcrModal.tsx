@@ -15,7 +15,7 @@ interface Props {
 }
 
 const MAX_SIDE = 1600;
-const LABELS = ['1번 줄 왼쪽 위', '가족석 칸 오른쪽 위', '가족석 칸 오른쪽 아래', '마지막 줄 왼쪽 아래'];
+const LABELS = ['1번 줄 왼쪽 위', 'TOTAL 칸 오른쪽 위', 'TOTAL 칸 오른쪽 아래', '마지막 줄 왼쪽 아래'];
 let modelCache: Model | null = null;
 const loadModel = async () => (modelCache ??= parseModel((await import('./digits_mlp.json')).default));
 
@@ -42,10 +42,10 @@ export function OcrModal({ names, onApply, onClose }: Props) {
       const gray = toGray(ctx.getImageData(0, 0, w, h).data, w, h);
       setPhoto({ url: cv.toDataURL('image/jpeg', 0.85), gray, w, h });
       setCorners([
-        [w * 0.08, h * 0.12],
-        [w * 0.85, h * 0.12],
-        [w * 0.85, h * 0.92],
-        [w * 0.08, h * 0.92],
+        [w * 0.06, h * 0.12],
+        [w * 0.94, h * 0.12],
+        [w * 0.94, h * 0.92],
+        [w * 0.06, h * 0.92],
       ]);
       setStep('corners');
       loadModel(); // 미리 받아두기
@@ -79,9 +79,10 @@ export function OcrModal({ names, onApply, onClose }: Props) {
 
       {step === 'pick' && (
         <div className="list">
-          <p className="small">명단을 책상에 놓고 위에서 찍은 사진을 선택하세요.</p>
+          <p className="small">명단을 책상에 놓고 정면 위에서 찍은 사진을 선택하세요.</p>
           <ul className="small mute" style={{ margin: 0, paddingLeft: 18 }}>
-            <li>표 전체가 나오게, 특히 오른쪽 TOTAL 칸까지 보이게 찍습니다.</li>
+            <li>표 전체가 나오게 찍습니다. 오른쪽 TOTAL 칸 끝까지 사진 안에 들어와야 합니다.</li>
+            <li>TOTAL 칸은 응원 + 가족 합계를 확인하는 데 씁니다.</li>
             <li>그림자와 빛 반사를 피합니다.</li>
           </ul>
           <label className="primary big filebtn">
@@ -118,12 +119,12 @@ function CornerGuide() {
       <svg viewBox="0 0 120 80" width="120" height="80" style={{ flex: 'none' }} aria-hidden="true">
         <rect x="4" y="4" width="112" height="72" fill="none" stroke="currentColor" opacity=".35" />
         {[16, 28, 40, 52, 64].map((y) => <line key={y} x1="4" x2="116" y1={y} y2={y} stroke="currentColor" opacity=".2" />)}
-        {[14, 36, 62, 78, 94].map((x) => <line key={x} y1="4" y2="76" x1={x} x2={x} stroke="currentColor" opacity=".2" />)}
+        {[14, 36, 62, 78, 94, 110].map((x) => <line key={x} y1="4" y2="76" x1={x} x2={x} stroke="currentColor" opacity=".2" />)}
         <text x="66" y="13" fontSize="6" fill="currentColor">응원</text>
         <text x="80" y="13" fontSize="6" fill="currentColor">가족</text>
         <text x="96" y="13" fontSize="5" fill="currentColor">TOTAL</text>
-        <rect x="4" y="16" width="90" height="60" fill="none" stroke="#e0115f" strokeWidth="2" />
-        {([[4, 16, '1'], [94, 16, '2'], [94, 76, '3'], [4, 76, '4']] as const).map(([x, y, t]) => (
+        <rect x="4" y="16" width="106" height="60" fill="none" stroke="#e0115f" strokeWidth="2" />
+        {([[4, 16, '1'], [110, 16, '2'], [110, 76, '3'], [4, 76, '4']] as const).map(([x, y, t]) => (
           <g key={t}>
             <circle cx={x} cy={y} r="5" fill="#e0115f" />
             <text x={x} y={y + 2} fontSize="6" fill="#fff" textAnchor="middle">{t}</text>

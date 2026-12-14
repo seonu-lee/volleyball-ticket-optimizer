@@ -6,14 +6,15 @@
 4. 응원 + 가족 = TOTAL 규칙으로 줄마다 검증
 
 모서리 정의 (명단 양식 기준)
-  TL: 1번 줄 위쪽, 표 왼쪽 끝 / TR: 1번 줄 위쪽, 가족석 칸 오른쪽 끝
-  BR: 32번 줄 아래쪽, 가족석 칸 오른쪽 끝 / BL: 32번 줄 아래쪽, 표 왼쪽 끝
+  TL: 1번 줄 위쪽, 표 왼쪽 끝 / TR: 1번 줄 위쪽, TOTAL 칸 오른쪽 끝
+  BR: 마지막 줄 아래쪽, TOTAL 칸 오른쪽 끝 / BL: 마지막 줄 아래쪽, 표 왼쪽 끝
 """
 import cv2
 import numpy as np
 
 ROWS = 32
-W, H = 1000, 1280  # 표 왼쪽 끝 ~ 가족석 오른쪽 끝, 1~32번 줄
+W, H = 1000, 1280  # 좌표계: 가족석 오른쪽 끝 x=1000, 1~32번 줄 높이 1280
+RIGHT = 1180       # 모서리 TR/BR이 놓이는 x (TOTAL 칸 오른쪽 끝)
 OUT_W = 1350       # TOTAL 칸까지 포함해 펴기
 MARGIN = 160       # 위아래 여유 (모서리를 조금 잘못 눌러도 표 끝 선이 보이도록)
 # 정면 기준 세로선 위치 (12/12 명단에서 측정): 성명|응원, 응원|가족, 가족|TOTAL, TOTAL|비고
@@ -21,7 +22,7 @@ COL_X = {'cheer': (598, 795), 'family': (795, 990), 'total': (990, 1180)}
 
 
 def rectify(img, corners):
-    dst = np.float32([[0, MARGIN], [W, MARGIN], [W, MARGIN + H], [0, MARGIN + H]])
+    dst = np.float32([[0, MARGIN], [RIGHT, MARGIN], [RIGHT, MARGIN + H], [0, MARGIN + H]])
     M = cv2.getPerspectiveTransform(np.float32(corners), dst)
     # 사진 밖 영역은 가장자리 픽셀을 늘려 채운다 (흰색으로 채우면 경계가 가짜 선으로 잡힘)
     return cv2.warpPerspective(img, M, (OUT_W, H + 2 * MARGIN), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
@@ -95,7 +96,7 @@ def find_cols(gray):
 
 def photo_mask(img, corners):
     """펴진 좌표에서 원래 사진 안에 있는 영역(1)과 밖(0)"""
-    dst = np.float32([[0, MARGIN], [W, MARGIN], [W, MARGIN + H], [0, MARGIN + H]])
+    dst = np.float32([[0, MARGIN], [RIGHT, MARGIN], [RIGHT, MARGIN + H], [0, MARGIN + H]])
     M = cv2.getPerspectiveTransform(np.float32(corners), dst)
     ones = np.ones(img.shape[:2], np.uint8)
     return cv2.warpPerspective(ones, M, (OUT_W, H + 2 * MARGIN), flags=cv2.INTER_NEAREST, borderValue=0)

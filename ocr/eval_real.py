@@ -4,7 +4,7 @@ from pipeline import rectify, cells, read_cell, photo_mask
 from gt_p2 import gt
 clf = pickle.load(open('/home/claude/ocrwork/clf.pkl', 'rb'))
 img = cv2.imread('/home/claude/ocrwork/real/p2.png')
-C = [[42.5, 159], [452, 75], [700, 607.5], [57.5, 598.5]]
+C = [[42.5, 159.0], [544.16, 56.1], [861.7, 609.77], [57.5, 598.5]]
 cs, info, cols = cells(rectify(img, C), photo_mask(img, C))
 print(info)
 err = 0; tot = 0; nz_ok = 0; nz = 0; rows_bad = []

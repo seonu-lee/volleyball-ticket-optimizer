@@ -8,7 +8,8 @@ export interface Gray {
 }
 export type Pt = [number, number];
 
-export const W = 1000; // 표 왼쪽 끝 ~ 가족석 오른쪽 끝
+export const W = 1000; // 좌표계: 가족석 오른쪽 끝 x=1000
+export const RIGHT = 1180; // 모서리 ②③이 놓이는 x (TOTAL 칸 오른쪽 끝)
 export const H = 1280; // 1~32번 줄 (32줄 기준 정면 높이)
 export const MARGIN = 160;
 export const OUT_W = 1350;
@@ -62,8 +63,8 @@ export const applyH = (m: number[], x: number, y: number): Pt => {
 
 const canon = (): Pt[] => [
   [0, MARGIN],
-  [W, MARGIN],
-  [W, MARGIN + H],
+  [RIGHT, MARGIN],
+  [RIGHT, MARGIN + H],
   [0, MARGIN + H],
 ];
 
@@ -497,6 +498,8 @@ export function runOcr(src: Gray, corners: Pt[], rows: number, model: Model): Oc
       flags.push(`합계 불일치 (TOTAL ${total.value})`);
     out.push({ row: r, cheer, family, total, seq, flags, band: [bounds[r - 1], bounds[r]] });
   }
+  const noTotal = out.filter((x) => x.total.value === null).length;
+  if (noTotal) warnings.push(`TOTAL 칸이 사진에 다 나오지 않은 줄이 ${noTotal}개 있어 합계 검증을 하지 못했습니다. TOTAL 칸까지 나오게 다시 찍으면 더 정확합니다.`);
   // 아래쪽 순번 숫자로 줄 맞춤 확인 (위쪽은 글자가 작아 읽기 어려움)
   const seqChecks = out.slice(-4).filter((x) => x.seq.value !== null && x.seq.conf >= CONF_MIN && x.seq.value !== 0);
   const seqMatch = seqChecks.filter((x) => x.seq.value === x.row).length;
