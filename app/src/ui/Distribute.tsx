@@ -1,5 +1,5 @@
 // 현장 배부 화면: 이름 검색 → 인원/구성 확인 → 추천 → 확정
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Ctx } from './ctx';
 import { fmtGroups, nameOf, parseGroups } from './ctx';
 import { blocksOf, pendingGroups, peopleOf, seatsOfRequest } from '../data/selectors';
@@ -198,6 +198,12 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
     });
   };
 
+  // 같은 일행 추가 방문에서 넘어오면 고른 옵션으로 바로 추천을 띄운다
+  useEffect(() => {
+    if (partial && autoRun.delete(req.id)) run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const confirm = () => {
     if (!res) return;
     const cand = res.candidates[pick];
@@ -346,6 +352,8 @@ export { peopleOf };
 /** 배부 완료 후 같은 일행이 더 온 경우: 실제 구성에 추가하고 도착 상태로 돌려 남은 인원만 추천 */
 /** 추가 방문 인원을 기존 좌석 옆으로 붙일지 (요청별, 이 화면을 쓰는 동안만 기억) */
 const nearPref = new Map<string, boolean>();
+/** 추가 방문 입력 직후 자동으로 추천을 띄울 요청 */
+const autoRun = new Set<string>();
 
 function MoreForm({ c, req }: { c: Ctx; req: MatchRequest }) {
   const [open, setOpen] = useState(false);
@@ -367,10 +375,11 @@ function MoreForm({ c, req }: { c: Ctx; req: MatchRequest }) {
           disabled={!g.length}
           onClick={() => {
             nearPref.set(req.id, near);
-            c.run(() => c.repo.updateRequest(req.id, { status: 'ARRIVED', actual_groups: [...(req.actual_groups ?? []), ...g] }), `${g.join('+')}명을 추가했습니다. 연석 추천을 눌러 좌석을 배정하세요`);
+            autoRun.add(req.id);
+            c.run(() => c.repo.updateRequest(req.id, { status: 'ARRIVED', actual_groups: [...(req.actual_groups ?? []), ...g] }), `${g.join('+')}명을 추가했습니다. 추천 후보를 확인하세요`);
           }}
         >
-          추가
+          추가하고 좌석 추천
         </button>
       </div>
     </div>
