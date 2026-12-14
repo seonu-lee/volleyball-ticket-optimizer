@@ -25,6 +25,8 @@ export interface Repo {
   saveRequestNumbers(matchId: string, rows: RequestNumbers[]): Promise<void>;
   addPersonnel(name: string, role: string): Promise<void>;
   updatePersonnel(id: string, patch: Partial<Personnel>): Promise<void>;
+  /** 선수단 순서 일괄 지정: 목록 순서대로 순번 1..n, 목록에 없는 인원은 제외 처리 */
+  setSquadOrder(list: { name: string; role: string }[]): Promise<void>;
   updateRequest(id: string, patch: Partial<MatchRequest>): Promise<void>;
   allocate(matchId: string, requestId: string, groups: AllocateGroup[]): Promise<void>;
   cancelAllocation(matchId: string, requestId: string): Promise<void>;
@@ -201,6 +203,22 @@ export class LocalRepo implements Repo {
     const p = this.s.personnel.find((x) => x.id === id);
     if (p) Object.assign(p, patch);
     this.log(null, 'personnel', id, 'update', patch);
+    this.save();
+  }
+  async setSquadOrder(list: { name: string; role: string }[]) {
+    const keep = new Set<string>();
+    list.forEach((x, i) => {
+      let p = this.s.personnel.find((q) => q.name === x.name && (q.role === x.role || !x.role));
+      if (!p) {
+        p = { id: uid(), name: x.name, role: x.role, seq: i + 1, active: true };
+        this.s.personnel.push(p);
+      }
+      p.seq = i + 1;
+      p.active = true;
+      keep.add(p.id);
+    });
+    for (const p of this.s.personnel) if (!keep.has(p.id)) p.active = false;
+    this.log(null, 'personnel', '-', 'order', { count: list.length });
     this.save();
   }
   async addRequests(matchId: string, reqs: NewRequest[]) {

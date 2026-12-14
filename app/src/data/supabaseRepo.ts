@@ -133,6 +133,24 @@ export class SupabaseRepo implements Repo {
     check(await this.sb.from('personnel').update(patch).eq('id', id));
     await this.audit(null, 'personnel', id, 'update', patch);
   }
+  async setSquadOrder(list: { name: string; role: string }[]) {
+    const all = check(await this.sb.from('personnel').select('*')) as Personnel[];
+    const keep = new Set<string>();
+    for (let i = 0; i < list.length; i++) {
+      const x = list[i];
+      const p = all.find((q) => q.name === x.name && (q.role === x.role || !x.role));
+      if (p) {
+        check(await this.sb.from('personnel').update({ seq: i + 1, active: true }).eq('id', p.id));
+        keep.add(p.id);
+      } else {
+        const n = check(await this.sb.from('personnel').insert({ name: x.name, role: x.role, seq: i + 1 }).select().single()) as Personnel;
+        keep.add(n.id);
+      }
+    }
+    const drop = all.filter((p) => !keep.has(p.id)).map((p) => p.id);
+    if (drop.length) check(await this.sb.from('personnel').update({ active: false }).in('id', drop));
+    await this.audit(null, 'personnel', '-', 'order', { count: list.length });
+  }
   async addRequests(matchId: string, reqs: NewRequest[]) {
     const known = check(await this.sb.from('personnel').select('*')) as Personnel[];
     let seq = await this.nextSeq();

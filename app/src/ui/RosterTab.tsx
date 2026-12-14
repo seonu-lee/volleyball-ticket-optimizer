@@ -15,7 +15,10 @@ const num = (v: string) => Number(v.replace(/[^\d]/g, '')) || 0;
 export function RosterTab(c: Ctx) {
   const { data } = c;
   const people = useMemo(
-    () => [...data.personnel].sort((a, b) => (a.seq ?? 999) - (b.seq ?? 999) || a.name.localeCompare(b.name)),
+    () =>
+      [...data.personnel].sort(
+        (a, b) => Number(a.active === false) - Number(b.active === false) || (a.seq ?? 999) - (b.seq ?? 999) || a.name.localeCompare(b.name),
+      ),
     [data.personnel],
   );
   const reqOf = useMemo(() => {
@@ -168,6 +171,7 @@ function Squad({ c, people }: { c: Ctx; people: Personnel[] }) {
         </button>
       </div>
       <button onClick={renumber}>순번 1부터 다시 매기기</button>
+      <OrderPaste c={c} />
       {inactive.length > 0 && (
         <div className="small mute">
           제외된 인원:{' '}
@@ -257,6 +261,36 @@ function OtherInputs({ c }: { c: Ctx }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** 종이 명단 순서를 그대로 붙여넣어 선수단 순번을 한 번에 지정 */
+function OrderPaste({ c }: { c: Ctx }) {
+  const [open, setOpen] = useState(false);
+  const [t, setT] = useState('');
+  const list = t
+    .split(/\r?\n/)
+    .map((l) => l.trim().split(/\s+/))
+    .filter((x) => x[0])
+    .map((x) => ({ name: x[0], role: x[1] && !/^\d+$/.test(x[1]) ? x[1] : '' }));
+  if (!open) return <button onClick={() => setOpen(true)}>순서 붙여넣기로 한 번에 지정</button>;
+  return (
+    <div className="list">
+      <p className="small mute" style={{ margin: 0 }}>
+        한 줄에 한 명씩 <code>이름 직책</code>을 명단 순서대로 붙여넣습니다. 뒤에 숫자가 있어도 무시합니다. 목록에 없는 인원은 명단에서 제외되고, 없는 이름은 새로 추가됩니다.
+      </p>
+      <textarea value={t} onChange={(e) => setT(e.target.value)} placeholder={'석진욱 감독\n남광구 코치'} />
+      <div className="row">
+        <button onClick={() => setOpen(false)}>닫기</button>
+        <button
+          className="primary"
+          disabled={!list.length}
+          onClick={() => c.run(async () => { await c.repo.setSquadOrder(list); setT(''); setOpen(false); }, `${list.length}명 순서로 지정했습니다`)}
+        >
+          {list.length}명 순서 적용
+        </button>
+      </div>
     </div>
   );
 }
