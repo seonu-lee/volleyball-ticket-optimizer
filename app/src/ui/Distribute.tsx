@@ -8,7 +8,7 @@ import { SeatMap, LEGEND } from './SeatMap';
 import { formatSeats } from '../engine/parser';
 import type { MatchData, MatchRequest } from '../data/types';
 
-const COND: { v: Condition; label: string }[] = [
+export const COND: { v: Condition; label: string }[] = [
   // 일행끼리 자리: 붙어 있는 정도 순서 (DL-040)
   { v: 'C', label: '붙여서' },
   { v: 'B', label: '가깝게' },

@@ -2,8 +2,25 @@
 import { useState } from 'react';
 import type { Ctx } from './ctx';
 import { fmtGroups, nameOf } from './ctx';
-import { inventory, ownerMap } from '../data/selectors';
-import { STATUS } from './Distribute';
+import { inventory, ownerMap, seatsOfRequest } from '../data/selectors';
+import { COND, progress } from './Distribute';
+import { formatSeats } from '../engine/parser';
+import type { TicketStatus } from '../data/types';
+
+/** 엑셀에서 읽기 쉬운 로컬 시각 2026-12-18 18:05:12 */
+const localTime = (iso: string) => {
+  const d = new Date(iso);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+
+const TICKET_STATUS: Record<TicketStatus, string> = {
+  AVAILABLE: '배부 가능',
+  HELD: '임시 확보',
+  ALLOCATED: '배부 완료',
+  BLOCKED: '사용 불가',
+  RETURNED: '회수',
+};
 
 function download(name: string, rows: (string | number | null)[][]) {
   const csv = rows.map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n');
@@ -41,15 +58,33 @@ export function StatusTab(c: Ctx) {
     const own = ownerMap(data);
     download(`티켓_${tag}.csv`, [
       ['구역', '열', '번호', '출처', '상태', '받은 사람'],
-      ...data.tickets.map((t) => [t.section, t.row_no, t.seat_no, t.source === 'INITIAL' ? '최초' : '추가발권', t.status, own.get(t.id) ?? '']),
+      ...data.tickets.map((t) => [t.section, t.row_no, t.seat_no, t.source === 'INITIAL' ? '최초' : '추가발권', TICKET_STATUS[t.status] ?? t.status, own.get(t.id) ?? '']),
     ]);
   };
   const exportRequests = () =>
     download(`요청_${tag}.csv`, [
-      ['이름', '직책', '경로', '명단 응원석', '명단 구성', '실제 구성', '조건', '상태', '도착 시각', '가족석'],
+      ['이름', '직책', '경로', '명단 응원석', '명단 구성', '실제 구성', '일행끼리 자리', '받은 좌석 수', '받은 좌석', '가족석 요청', '가족석 입장', '상태', '도착 시각', '비고'],
       ...data.requests.map((r) => {
         const p = nameOf(data, r.personnel_id);
-        return [p?.name ?? '', p?.role ?? '', r.source === 'ROSTER' ? '명단' : '현장', r.cheer_requested, fmtGroups(r.expected_groups), fmtGroups(r.actual_groups), r.condition, STATUS[r.status], r.arrived_at ?? '', r.family_requested];
+        const seats = seatsOfRequest(data, r.id);
+        const groups = r.actual_groups ?? r.expected_groups;
+        const famIn = data.familyEntries.filter((f) => f.request_id === r.id).reduce((a, f) => a + f.entered_count, 0);
+        return [
+          p?.name ?? '',
+          p?.role ?? '',
+          r.source === 'ROSTER' ? '명단' : r.note.includes('추가 요청') ? '추가 요청' : '현장',
+          r.cheer_requested,
+          fmtGroups(r.expected_groups),
+          fmtGroups(r.actual_groups),
+          groups.length > 1 ? COND.find((x) => x.v === r.condition)?.label ?? r.condition : '',
+          seats.length,
+          formatSeats(seats.map((t) => ({ section: t.section, row: t.row_no, num: t.seat_no }))).replace(/\n/g, ' / '),
+          r.family_requested,
+          famIn,
+          progress(data, r).chips.map((x) => x.label).join(' / '),
+          r.arrived_at ? localTime(r.arrived_at) : '',
+          r.note,
+        ];
       }),
     ]);
 
