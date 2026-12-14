@@ -18,12 +18,10 @@ export function blocksOf(venue: Venue, d: MatchData): Block[] {
 
 /** 아직 안 온 일행들의 예상 구성 (명단 기준). exceptId는 지금 배부 중인 요청 */
 export function pendingGroups(d: MatchData, exceptId?: string): number[] {
-  const expected = d.requests
+  // 일부만 받아 간 요청의 남은 인원은 따로 오는 경우가 많아 연석 수요로 보지 않는다 (DL-037). 인원 수에만 포함
+  return d.requests
     .filter((r) => r.status === 'EXPECTED' && r.id !== exceptId)
     .flatMap((r) => (r.condition === 'C' ? [sum(r.expected_groups)] : r.expected_groups));
-  // 일부만 받아 간 요청의 남은 인원도 한 일행으로 보고 자리를 남겨둔다 (DL-036)
-  const rest = d.requests.filter((r) => r.id !== exceptId).map((r) => remainingCheer(d, r)).filter((n) => n > 0);
-  return [...expected, ...rest];
 }
 
 /** 배부 완료 상태지만 명단 요청 수보다 적게 받은 경우 남은 인원 */
