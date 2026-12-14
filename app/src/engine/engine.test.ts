@@ -3,6 +3,7 @@ import { DEFAULT_VENUE as V, colOf, type Venue } from './venue';
 import { parseSeatText, formatSeats, parseComposition, type SeatRef } from './parser';
 import { buildBlocks } from './blocks';
 import { recommend, packPending } from './recommend';
+import { parseQuickLines } from '../data/roster';
 
 const seats = (text: string) => parseSeatText(text, V).seats;
 const blocksOf = (text: string) => buildBlocks(V, seats(text));
@@ -124,6 +125,18 @@ describe('연석 추천', () => {
     const after = recommend(V, blocksOf('C1 9열 1-4\nS01 1열 1-3\nS02 5열 10-15'), { groups: [6], condition: 'A' }, []);
     expect(after.status).toBe('OK');
     expect(after.candidates[0].pieces[0].section).toBe('S02');
+  });
+});
+
+describe('명단 빠른 입력', () => {
+  it('직책, 가족석, 비고를 생략할 수 있다', () => {
+    const r = parseQuickLines('선수A 선수 6 4 4+2\n코치B 코치 4\n선수C 3 2\n이상한줄 선수\n0명 0 0');
+    expect(r.rows).toEqual([
+      { name: '선수A', role: '선수', cheer: 6, family: 4, note: '4+2', source: 'ROSTER' },
+      { name: '코치B', role: '코치', cheer: 4, family: 0, note: '', source: 'ROSTER' },
+      { name: '선수C', role: '', cheer: 3, family: 2, note: '', source: 'ROSTER' },
+    ]);
+    expect(r.errors).toHaveLength(2);
   });
 });
 

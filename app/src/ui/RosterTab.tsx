@@ -2,12 +2,13 @@
 import { useState } from 'react';
 import type { Ctx } from './ctx';
 import { fmtGroups, nameOf, parseGroups } from './ctx';
-import { parsePastedTable, parseRosterFile, type RosterParse } from '../data/roster';
+import { parsePastedTable, parseQuickLines, parseRosterFile, type RosterParse } from '../data/roster';
 import { STATUS } from './Distribute';
 
 export function RosterTab(c: Ctx) {
   const { data } = c;
   const [paste, setPaste] = useState('');
+  const [quick, setQuick] = useState('');
   const [parsed, setParsed] = useState<RosterParse | null>(null);
   const [edit, setEdit] = useState<string | null>(null);
 
@@ -26,9 +27,18 @@ export function RosterTab(c: Ctx) {
       <div className="card list">
         <h2>명단 등록</h2>
         <p className="small mute" style={{ margin: 0 }}>
-          머리글에 이름(성명), 직책, 응원석, 가족석, 비고 열이 필요합니다. 비고에 <code>9+8+7</code>처럼 적힌 값은 일행 구성으로 인식합니다.
+          비고에 <code>9+8+7</code>처럼 적힌 값은 일행 구성으로 인식합니다. 파일과 표 붙여넣기는 머리글에 이름(성명), 직책, 응원석, 가족석, 비고 열이 필요합니다.
         </p>
-        <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => onFile(e.target.files?.[0])} aria-label="명단 파일" />
+        <h3 style={{ marginTop: 4 }}>빠른 입력</h3>
+        <p className="small mute" style={{ margin: 0 }}>
+          한 줄에 한 명씩 <code>이름 직책 응원석 가족석 비고</code> 순서로 띄어 씁니다. 직책, 가족석, 비고는 생략할 수 있습니다.
+        </p>
+        <textarea value={quick} onChange={(e) => setQuick(e.target.value)} placeholder={'선수A 선수 6 4 4+2\n코치B 코치 4\n선수C 3 2'} />
+        <button onClick={() => setParsed(parseQuickLines(quick))} disabled={!quick.trim()}>미리보기</button>
+        <details>
+          <summary className="small">엑셀/CSV 파일 업로드</summary>
+          <input type="file" accept=".xlsx,.xls,.csv" onChange={(e) => onFile(e.target.files?.[0])} aria-label="명단 파일" />
+        </details>
         <details>
           <summary className="small">엑셀 표 붙여넣기</summary>
           <textarea value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'이름\t직책\t응원석\t가족석\t비고\n선수A\t선수\t6\t4\t4+2'} />
@@ -55,7 +65,7 @@ export function RosterTab(c: Ctx) {
               <button
                 className="primary"
                 disabled={!parsed.rows.length}
-                onClick={() => c.run(async () => { await c.repo.addRequests(data.match.id, parsed.rows); setParsed(null); setPaste(''); }, `${parsed.rows.length}명을 등록했습니다`)}
+                onClick={() => c.run(async () => { await c.repo.addRequests(data.match.id, parsed.rows); setParsed(null); setPaste(''); setQuick(''); }, `${parsed.rows.length}명을 등록했습니다`)}
               >
                 {parsed.rows.length}명 등록
               </button>

@@ -60,3 +60,34 @@ export async function parseRosterFile(file: File): Promise<RosterParse> {
   const table = XLSX.utils.sheet_to_json<(string | number)[]>(ws, { header: 1, raw: false });
   return rowsToRequests(table);
 }
+
+/**
+ * 빠른 입력: 한 줄에 한 명, 띄어쓰기 구분
+ *   이름 [직책] 응원석 [가족석] [비고...]
+ *   예) 선수A 선수 6 4 4+2 / 코치B 코치 4 / 선수C 3 2
+ */
+export function parseQuickLines(text: string): RosterParse {
+  const rows: NewRequest[] = [];
+  const errors: string[] = [];
+  text.split(/\r?\n/).forEach((raw, i) => {
+    const t = raw.trim();
+    if (!t) return;
+    const tok = t.split(/\s+/);
+    const name = tok.shift()!;
+    let role = '';
+    if (tok.length && !/^\d+$/.test(tok[0])) role = tok.shift()!;
+    if (!tok.length || !/^\d+$/.test(tok[0])) {
+      errors.push(`${i + 1}줄: 응원석 숫자 누락 (${t})`);
+      return;
+    }
+    const cheer = Number(tok.shift());
+    const family = tok.length && /^\d+$/.test(tok[0]) ? Number(tok.shift()) : 0;
+    const note = tok.join(' ');
+    if (cheer === 0 && family === 0) {
+      errors.push(`${i + 1}줄: 응원석과 가족석이 모두 0 (${t})`);
+      return;
+    }
+    rows.push({ name, role, cheer, family, note, source: 'ROSTER' });
+  });
+  return { rows, errors };
+}
