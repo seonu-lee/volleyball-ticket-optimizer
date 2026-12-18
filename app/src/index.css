@@ -114,7 +114,8 @@ details.card summary { min-height: 40px; display: flex; align-items: center; }
 .ocr-overlay { position: fixed; inset: 0; z-index: 50; background: var(--bg); overflow-y: auto; padding: 12px 12px 90px; }
 .ocr-overlay > * { max-width: 760px; margin-left: auto; margin-right: auto; }
 .ocr-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-.filebtn { display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--brand); color: #fff; font-weight: 600; cursor: pointer; }
+.filebtn { min-height: 52px; display: flex; align-items: center; justify-content: center; border-radius: 10px; background: var(--brand); color: #fff; font-weight: 600; cursor: pointer; }
+.filebtn.ghost { background: #fff; color: var(--brand); border: 1px solid var(--brand); }
 .corner-box { position: relative; width: 100%; touch-action: none; user-select: none; -webkit-user-select: none; }
 .corner-box img { display: block; width: 100%; height: auto; pointer-events: none; }
 .magnifier { position: absolute; top: 8px; border-radius: 50%; border: 3px solid #e0115f; background-repeat: no-repeat; box-shadow: 0 2px 12px rgba(0,0,0,.3); pointer-events: none; }

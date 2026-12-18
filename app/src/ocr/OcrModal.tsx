@@ -85,9 +85,14 @@ export function OcrModal({ names, onApply, onClose }: Props) {
             <li>TOTAL 칸은 응원 + 가족 합계를 확인하는 데 씁니다.</li>
             <li>그림자와 빛 반사를 피합니다.</li>
           </ul>
+          {/* capture가 있으면 휴대폰이 카메라만 열어서, 갤러리용 입력을 따로 둔다 (DL-043) */}
           <label className="primary big filebtn">
-            사진 찍기 / 선택
-            <input type="file" accept="image/*" capture="environment" onChange={(e) => onFile(e.target.files?.[0])} hidden />
+            카메라로 찍기
+            <input type="file" accept="image/*" capture="environment" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} hidden />
+          </label>
+          <label className="big filebtn ghost">
+            갤러리에서 선택
+            <input type="file" accept="image/*" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ''; }} hidden />
           </label>
         </div>
       )}
