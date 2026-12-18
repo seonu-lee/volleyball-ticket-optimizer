@@ -19,6 +19,9 @@ export interface Repo {
   loadMatch(id: string): Promise<MatchData>;
   addTickets(matchId: string, seats: SeatRef[], source: 'INITIAL' | 'EXTRA', extraIssueId?: string | null): Promise<void>;
   setTicketStatus(matchId: string, ids: string[], status: TicketStatus): Promise<void>;
+  /** 좌석을 특정 요청 몫으로 미리 확보 (HELD) / 해제 (AVAILABLE) */
+  holdSeats(matchId: string, requestId: string, ids: string[]): Promise<void>;
+  releaseSeats(matchId: string, ids: string[]): Promise<void>;
   removeTickets(matchId: string, ids: string[]): Promise<void>;
   deleteMatch(matchId: string): Promise<void>;
   addRequests(matchId: string, reqs: NewRequest[]): Promise<void>;
@@ -149,8 +152,21 @@ export class LocalRepo implements Repo {
     for (const t of this.s.tickets) if (ids.includes(t.id)) {
       if (t.status === 'ALLOCATED') throw new Error('배부 완료 좌석은 배부 취소로만 변경할 수 있습니다');
       t.status = status;
+      t.held_for = null;
     }
     this.log(matchId, 'ticket', ids.join(','), 'status', { status });
+    this.save();
+  }
+  async holdSeats(matchId: string, requestId: string, ids: string[]) {
+    const ts = this.s.tickets.filter((t) => ids.includes(t.id));
+    if (ts.some((t) => t.status !== 'AVAILABLE')) throw new Error('배부 가능 좌석만 확보할 수 있습니다');
+    for (const t of ts) { t.status = 'HELD'; t.held_for = requestId; }
+    this.log(matchId, 'ticket', ids.join(','), 'hold', { requestId });
+    this.save();
+  }
+  async releaseSeats(matchId: string, ids: string[]) {
+    for (const t of this.s.tickets) if (ids.includes(t.id) && t.status === 'HELD') { t.status = 'AVAILABLE'; t.held_for = null; }
+    this.log(matchId, 'ticket', ids.join(','), 'release', {});
     this.save();
   }
   async removeTickets(matchId: string, ids: string[]) {

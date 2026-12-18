@@ -9,18 +9,25 @@ export function availableTickets(d: MatchData): Ticket[] {
   return d.tickets.filter((t) => t.status === 'AVAILABLE');
 }
 
-export function blocksOf(venue: Venue, d: MatchData): Block[] {
+/** extra: 이 요청 몫으로 미리 확보해 둔 좌석처럼 추천에 함께 넣을 좌석 */
+export function blocksOf(venue: Venue, d: MatchData, extra: Ticket[] = []): Block[] {
   return buildBlocks(
     venue,
-    availableTickets(d).map((t) => ({ section: t.section, row: t.row_no, num: t.seat_no })),
+    [...availableTickets(d), ...extra].map((t) => ({ section: t.section, row: t.row_no, num: t.seat_no })),
   );
+}
+
+/** 이 요청 몫으로 미리 확보한 좌석 (DL-044) */
+export function heldFor(d: MatchData, requestId: string): Ticket[] {
+  return d.tickets.filter((t) => t.status === 'HELD' && t.held_for === requestId);
 }
 
 /** 아직 안 온 일행들의 예상 구성 (명단 기준). exceptId는 지금 배부 중인 요청 */
 export function pendingGroups(d: MatchData, exceptId?: string): number[] {
   // 일부만 받아 간 요청의 남은 인원은 따로 오는 경우가 많아 연석 수요로 보지 않는다 (DL-037). 인원 수에만 포함
   return d.requests
-    .filter((r) => r.status === 'EXPECTED' && r.id !== exceptId)
+    // 자기 몫 좌석을 미리 확보해 둔 요청은 이미 자리가 있으므로 남은 블록에서 찾지 않는다 (DL-044)
+    .filter((r) => r.status === 'EXPECTED' && r.id !== exceptId && heldFor(d, r.id).length < peopleOf(r))
     .flatMap((r) => (r.condition === 'C' ? [sum(r.expected_groups)] : r.expected_groups));
 }
 

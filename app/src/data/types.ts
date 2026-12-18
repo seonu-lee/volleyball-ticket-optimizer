@@ -21,6 +21,7 @@ export interface Ticket {
   source: 'INITIAL' | 'EXTRA';
   extra_issue_id: string | null;
   status: TicketStatus;
+  held_for?: string | null; // 미리 확보한 요청 (status HELD일 때)
 }
 
 export interface Personnel {

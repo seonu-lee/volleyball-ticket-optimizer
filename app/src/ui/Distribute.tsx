@@ -2,11 +2,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Ctx } from './ctx';
 import { fmtGroups, nameOf, parseGroups } from './ctx';
-import { blocksOf, pendingGroups, peopleOf, seatsOfRequest } from '../data/selectors';
+import { blocksOf, heldFor, pendingGroups, peopleOf, seatsOfRequest } from '../data/selectors';
 import { recommend, type Condition, type RecommendResult } from '../engine/recommend';
 import { SeatMap, LEGEND } from './SeatMap';
 import { formatSeats } from '../engine/parser';
-import type { MatchData, MatchRequest } from '../data/types';
+import type { MatchData, MatchRequest, Ticket } from '../data/types';
 
 export const COND: { v: Condition; label: string }[] = [
   // 일행끼리 자리: 붙어 있는 정도 순서 (DL-040)
@@ -112,6 +112,8 @@ export function progress(d: MatchData, r: MatchRequest): { chips: ChipInfo[]; do
 
 function Chips({ d, r }: { d: MatchData; r: MatchRequest }) {
   const { chips } = progress(d, r);
+  const h = heldFor(d, r.id).length;
+  if (h) chips.push({ label: `확보 ${h}석`, cls: 'HELD' });
   return (
     <span className="row" style={{ gap: 4, flex: 'none', justifyContent: 'flex-end', flexWrap: 'wrap' }}>
       {chips.map((x) => <span key={x.label} className={`chip ${x.cls}`}>{x.label}</span>)}
@@ -184,11 +186,13 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
   const [nearOn, setNearOn] = useState(nearPref.get(req.id) ?? false);
   const groups = parseGroups(groupsText);
   const total = groups.reduce((a, b) => a + b, 0);
+  const held = heldFor(data, req.id);
+  const span = (t: Ticket) => ({ section: t.section, row: t.row_no, start: t.seat_no, end: t.seat_no });
 
   const run = () => {
-    const blocks = blocksOf(venue, data);
-    const near = partial && nearOn ? allocated.map((t) => ({ section: t.section, row: t.row_no, start: t.seat_no, end: t.seat_no })) : undefined;
-    const r = recommend(venue, blocks, { groups, condition: cond, front, near }, pendingGroups(data, req.id));
+    const blocks = blocksOf(venue, data, held);
+    const near = partial && nearOn ? allocated.map(span) : undefined;
+    const r = recommend(venue, blocks, { groups, condition: cond, front, near, held: held.length ? held.map(span) : undefined }, pendingGroups(data, req.id));
     setRes(r);
     setPick(0);
     c.repo.logRecommendation({
@@ -218,7 +222,13 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
     });
     c.run(async () => {
       await c.repo.updateRequest(req.id, { condition: cond, front_requested: front, ...(partial ? {} : { actual_groups: groups }) });
+      // 미리 확보한 좌석: 쓰는 좌석은 풀어서 배부하고, 안 쓴 확보 좌석은 배부 후 돌려놓는다
+      const chosen = new Set(allocGroups.flatMap((g) => g.ticketIds));
+      const used = held.filter((t) => chosen.has(t.id)).map((t) => t.id);
+      const unused = held.filter((t) => !chosen.has(t.id)).map((t) => t.id);
+      if (used.length) await c.repo.releaseSeats(data.match.id, used);
       await c.repo.allocate(data.match.id, req.id, allocGroups);
+      if (unused.length) await c.repo.releaseSeats(data.match.id, unused);
       await c.repo.logRecommendation({ match_id: data.match.id, request_id: req.id, status: 'CONFIRMED', candidates: null, chosen_rank: pick + 1 });
       setRes(null);
     }, `${p?.name} ${cand.unitSizes.reduce((a, b) => a + b, 0)}석 배부를 완료했습니다`);
@@ -303,6 +313,8 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
       )}
 
       {res && <Result c={c} res={res} pick={pick} setPick={setPick} confirm={confirm} />}
+
+      {req.status !== 'ALLOCATED' && req.status !== 'NO_SHOW' && <HoldCard c={c} req={req} held={held} />}
 
       <FamilyCard c={c} req={req} />
 
@@ -503,5 +515,63 @@ function DeleteReq({ c, id, disabled }: { c: Ctx; id: string; disabled?: boolean
     >
       {armed ? '삭제 확인' : '삭제'}
     </button>
+  );
+}
+
+/** 좌석 미리 확보: 이 사람 몫으로 좌석을 잡아 두면 다른 사람에게 추천되지 않고, 도착하면 1순위로 추천된다 (DL-044) */
+function HoldCard({ c, req, held }: { c: Ctx; req: MatchRequest; held: Ticket[] }) {
+  const { data, venue } = c;
+  const key = (t: Ticket) => `${t.section}-${t.row_no}-${t.seat_no}`;
+  const [open, setOpen] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const byKey = new Map(data.tickets.map((t) => [key(t), t]));
+  const start = () => { setSel(new Set(held.map(key))); setOpen(true); };
+  const heldKeys = new Set(held.map(key));
+  const toHold = [...sel].filter((k) => !heldKeys.has(k)).map((k) => byKey.get(k)!.id);
+  const toFree = held.filter((t) => !sel.has(key(t))).map((t) => t.id);
+  const save = () =>
+    c.run(async () => {
+      if (toFree.length) await c.repo.releaseSeats(data.match.id, toFree);
+      if (toHold.length) await c.repo.holdSeats(data.match.id, req.id, toHold);
+      setOpen(false);
+    }, `확보 좌석을 ${sel.size}석으로 저장했습니다`);
+
+  return (
+    <div className="card list">
+      <h3>좌석 미리 확보</h3>
+      {held.length > 0 ? (
+        <>
+          <pre style={{ whiteSpace: 'pre-wrap', margin: 0 }}>{formatSeats(held.map((t) => ({ section: t.section, row: t.row_no, num: t.seat_no })))}</pre>
+          <p className="small mute" style={{ margin: 0 }}>다른 사람에게는 추천되지 않습니다. 도착하면 연석 추천에서 1순위로 나옵니다. 마감 때 남아 있으면 함께 회수됩니다.</p>
+        </>
+      ) : (
+        !open && <p className="small mute" style={{ margin: 0 }}>도착 전에 이 사람 몫으로 좌석을 잡아 둡니다.</p>
+      )}
+      {!open ? (
+        <div className="row">
+          <button onClick={start}>{held.length ? '확보 좌석 변경' : '좌석 미리 확보'}</button>
+          {held.length > 0 && (
+            <button onClick={() => c.run(() => c.repo.releaseSeats(data.match.id, held.map((t) => t.id)), '확보를 해제했습니다')}>확보 해제</button>
+          )}
+        </div>
+      ) : (
+        <>
+          <p className="small mute" style={{ margin: 0 }}>배치도에서 확보할 좌석을 누르거나 쓸어서 선택하세요. ({sel.size}석 선택)</p>
+          <SeatMap
+            venue={venue}
+            tickets={data.tickets}
+            paint={{
+              selected: sel,
+              onPaint: (k, add) => setSel((prev) => { const n = new Set(prev); if (add) n.add(k); else n.delete(k); return n; }),
+              canSelect: (_k, t) => !!t && (t.status === 'AVAILABLE' || (t.status === 'HELD' && t.held_for === req.id)),
+            }}
+          />
+          <div className="row">
+            <button onClick={() => setOpen(false)}>취소</button>
+            <button className="primary" onClick={save} disabled={!toHold.length && !toFree.length}>확보 저장</button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

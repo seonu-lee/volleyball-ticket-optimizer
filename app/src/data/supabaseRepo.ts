@@ -83,8 +83,17 @@ export class SupabaseRepo implements Repo {
     await this.audit(matchId, 'ticket', '-', 'add', { count: seats.length, source });
   }
   async setTicketStatus(matchId: string, ids: string[], status: TicketStatus) {
-    check(await this.sb.from('tickets').update({ status }).in('id', ids).neq('status', 'ALLOCATED'));
+    check(await this.sb.from('tickets').update({ status, held_for: null }).in('id', ids).neq('status', 'ALLOCATED'));
     await this.audit(matchId, 'ticket', ids.join(','), 'status', { status });
+  }
+  async holdSeats(matchId: string, requestId: string, ids: string[]) {
+    const rows = check(await this.sb.from('tickets').update({ status: 'HELD', held_for: requestId }).in('id', ids).eq('status', 'AVAILABLE').select('id')) as { id: string }[];
+    if (rows.length !== ids.length) throw new Error('일부 좌석의 상태가 바뀌었습니다. 새로고침 후 다시 확보하세요');
+    await this.audit(matchId, 'ticket', ids.join(','), 'hold', { requestId });
+  }
+  async releaseSeats(matchId: string, ids: string[]) {
+    check(await this.sb.from('tickets').update({ status: 'AVAILABLE', held_for: null }).in('id', ids).eq('status', 'HELD'));
+    await this.audit(matchId, 'ticket', ids.join(','), 'release', {});
   }
   async removeTickets(matchId: string, ids: string[]) {
     const r = await this.sb.from('tickets').delete().in('id', ids).in('status', ['AVAILABLE', 'BLOCKED']);

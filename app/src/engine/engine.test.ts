@@ -200,3 +200,12 @@ describe('일행끼리 따로 (D)', () => {
     expect(d.shortage?.note).toContain('떨어져 앉을 수 있는 자리가 없습니다');
   });
 });
+
+describe('미리 확보한 좌석', () => {
+  it('확보 좌석이 블록 가운데 있어도 그 자리를 1순위로 추천한다', () => {
+    const b = blocksOf('C1 5열 1-10');
+    const r = recommend(V, b, { groups: [4], condition: 'A', held: [{ section: 'C1', row: 5, start: 4, end: 7 }] }, []);
+    expect(r.candidates[0].pieces[0]).toMatchObject({ section: 'C1', row: 5, start: 4, end: 7 });
+    expect(r.candidates[0].reasons[0]).toBe('미리 확보한 좌석 4석 사용');
+  });
+});

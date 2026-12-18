@@ -15,7 +15,16 @@ export interface PartyRequest {
   front?: boolean; // 앞자리 요청
   frontMaxRow?: number; // 앞자리로 볼 최대 열 (기본 3)
   near?: Span[]; // 같은 일행 추가 방문: 이미 받은 좌석 옆으로 붙이고 싶을 때 (DL-038)
+  held?: Span[]; // 이 요청 몫으로 미리 확보한 좌석: 많이 쓰는 후보를 먼저 (DL-044)
 }
+
+/** 후보(또는 배치)가 미리 확보한 좌석을 몇 석 쓰는지 */
+const heldOverlap = (ps: Span[], held: Span[]) => {
+  let n = 0;
+  for (const p of ps) for (const h of held)
+    if (p.section === h.section && p.row === h.row) n += Math.max(0, Math.min(p.end, h.end) - Math.max(p.start, h.start) + 1);
+  return n;
+};
 
 type Span = { section: string; row: number; start: number; end: number };
 /** 이미 받은 좌석과의 최소 거리 (0 = 바로 옆) */
@@ -59,6 +68,7 @@ export interface Candidate {
   waste: number; // 고른 블록에서 남는 자투리 합
   fragmentation: number; // 남는 블록 길이 제곱합 (클수록 큰 블록이 남음)
   near?: number; // 이미 받은 좌석과의 거리 (near 요청 때만)
+  heldUsed?: number; // 미리 확보한 좌석 사용 수 (held 요청 때만)
   reasons: string[];
 }
 
@@ -115,12 +125,23 @@ function placementsFor(blocks: Block[], n: number, req: PartyRequest, useFront: 
     if (useFront && !venue && b.row > maxRow) continue; // 구역 정보가 없을 때만 열 번호로 거른다
     opts.push({ block: b, from: b.start, to: b.start + n - 1 });
     if (b.len > n) opts.push({ block: b, from: b.end - n + 1, to: b.end });
+    // 확보 좌석이 블록 가운데 있으면 양 끝 후보만으로는 못 맞춘다: 확보 좌석에 맞춘 자리도 넣는다
+    for (const h of req.held ?? []) {
+      if (h.section !== b.section || h.row !== b.row) continue;
+      for (const from of [h.start, h.end - n + 1])
+        if (from > b.start && from + n - 1 < b.end) opts.push({ block: b, from, to: from + n - 1 });
+    }
   }
   if (useFront && venue) {
     // 앞자리 요청: 앞쪽(구역 순위, 열)과 중앙 쪽 자리를 먼저 본다
     const f = (o: Option) => frontKey(venue, o.block.section, o.block.row);
     const c = (o: Option) => centerDist(venue, o.block.section, o.block.row, o.from, o.to);
     opts.sort((x, y) => f(x) - f(y) || c(x) - c(y));
+    return opts;
+  }
+  if (req.held?.length) {
+    const h = (o: Option) => heldOverlap([{ section: o.block.section, row: o.block.row, start: o.from, end: o.to }], req.held!);
+    opts.sort((x, y) => h(y) - h(x));
     return opts;
   }
   if (req.near?.length && venue) {
@@ -180,6 +201,7 @@ function evaluate(
 function compare(req: PartyRequest) {
   return (a: Candidate, b: Candidate) =>
     a.blockCount - b.blockCount ||
+    (req.held?.length ? (b.heldUsed ?? 0) - (a.heldUsed ?? 0) : 0) ||
     (req.near?.length ? (a.near ?? 0) - (b.near ?? 0) : 0) ||
     b.pending.people - a.pending.people ||
     (req.condition === 'B' ? a.proximity - b.proximity : 0) ||
@@ -341,6 +363,7 @@ function describe(c: Candidate, req: PartyRequest): string[] {
     r.unshift(`${head ? head + ': ' : ''}${rows}, 중앙 쪽 끝에서 ${Math.round(c.center)}칸`);
   }
   if (c.waste === 0 && c.contiguous) r.push('블록 크기와 인원이 일치해 남는 좌석 없음');
+  if (req.held?.length && c.heldUsed) r.unshift(`미리 확보한 좌석 ${c.heldUsed}석 사용`);
   if (req.near?.length && c.near !== undefined)
     r.unshift(c.near === 0 ? '기존 좌석 바로 옆' : c.near <= 2 ? '기존 좌석 바로 앞뒤' : `기존 좌석과 거리 점수 ${c.near}`);
   return r;
@@ -359,6 +382,7 @@ export function recommend(
   const finish = (cands: Candidate[]) => {
     const seen = new Set<string>();
     if (req.near?.length) for (const c of cands) c.near = nearDist(venue, c.pieces, req.near);
+    if (req.held?.length) for (const c of cands) c.heldUsed = heldOverlap(c.pieces, req.held);
     if (req.condition === 'D') cands = cands.filter((c) => !touching(venue, c));
     return cands
       .sort(compare(req))

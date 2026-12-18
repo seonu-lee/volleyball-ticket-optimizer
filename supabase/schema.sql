@@ -36,6 +36,8 @@ create table if not exists tickets (
   status text not null default 'AVAILABLE' check (status in ('AVAILABLE','HELD','ALLOCATED','BLOCKED','RETURNED')),
   unique (match_id, section, row_no, seat_no)          -- 같은 좌석 중복 등록 방지
 );
+-- 좌석 미리 확보 (DL-044). match_requests가 뒤에 만들어지므로 여기서 컬럼을 추가한다
+
 
 -- 관계자 (경기 간 공통)
 create table if not exists personnel (
@@ -227,6 +229,11 @@ revoke execute on function close_match(uuid,int) from anon, public;
 grant execute on function allocate_seats(uuid,uuid,jsonb) to authenticated;
 grant execute on function cancel_allocation(uuid,uuid) to authenticated;
 grant execute on function close_match(uuid,int) to authenticated;
+
+-- ---------------------------------------------------------------
+-- 좌석 미리 확보: 어떤 요청 몫인지 (DL-044)
+-- ---------------------------------------------------------------
+alter table tickets add column if not exists held_for uuid references match_requests(id) on delete set null;
 
 -- ---------------------------------------------------------------
 -- 일시정지 방지: GitHub Actions가 사흘마다 호출 (데이터는 반환하지 않음)

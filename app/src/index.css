@@ -56,6 +56,7 @@ h2 { font-size: 20px; } h3 { font-size: 16px; }
 .chip.ARRIVED { border-color: var(--warn); color: var(--warn); }
 .chip.ALLOCATED { border-color: var(--ok); color: var(--ok); }
 .chip.DONE { border-color: var(--ok); background: var(--ok); color: #fff; }
+.chip.HELD { border-color: var(--s-held); color: #8a5a00; background: color-mix(in srgb, var(--s-held) 25%, #fff); }
 .chip.NO_SHOW, .chip.CANCELLED { opacity: .6; text-decoration: line-through; }
 .seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 6px; }
 .seg.seg4 { grid-template-columns: repeat(4, 1fr); }
