@@ -14,7 +14,8 @@ export interface PartyRequest {
   condition: Condition;
   front?: boolean; // 앞자리 요청
   frontMaxRow?: number; // 앞자리로 볼 최대 열 (기본 3)
-  near?: Span[]; // 같은 일행 추가 방문: 이미 받은 좌석 옆으로 붙이고 싶을 때 (DL-038)
+  near?: Span[]; // 추가 방문: 이미 받은 좌석 옆으로 붙이고 싶을 때 (DL-038)
+  away?: Span[]; // 추가 방문: 이미 받은 좌석과 바로 붙지 않게 (DL-047)
   held?: Span[]; // 이 요청 몫으로 미리 확보한 좌석: 많이 쓰는 후보를 먼저 (DL-044)
 }
 
@@ -384,6 +385,7 @@ export function recommend(
     if (req.near?.length) for (const c of cands) c.near = nearDist(venue, c.pieces, req.near);
     if (req.held?.length) for (const c of cands) c.heldUsed = heldOverlap(c.pieces, req.held);
     if (req.condition === 'D') cands = cands.filter((c) => !touching(venue, c));
+    if (req.away?.length) cands = cands.filter((c) => nearDist(venue, c.pieces, req.away!) > 0);
     return cands
       .sort(compare(req))
       .filter((c) => {
@@ -421,7 +423,8 @@ export function recommend(
 
   // 2) 앞자리 요청이면 앞쪽 열에서 먼저 찾는다
   let cands: Candidate[] = [];
-  const apart = (xs: Candidate[]) => (req.condition === 'D' ? xs.filter((c) => !touching(venue, c)) : xs);
+  const apart = (xs: Candidate[]) =>
+    xs.filter((c) => (req.condition !== 'D' || !touching(venue, c)) && (!req.away?.length || nearDist(venue, c.pieces, req.away) > 0));
   if (req.front) cands = apart(searchContiguous(venue, blocks, units, req, pending, true));
   if (!cands.length) cands = apart(searchContiguous(venue, blocks, units, req, pending, false));
   if (cands.length && req.front) {

@@ -23,12 +23,13 @@ export function Distribute(c: Ctx) {
   const [adding, setAdding] = useState(false);
 
   const list = useMemo(() => {
-    const order = { ARRIVED: 0, EXPECTED: 1, ALLOCATED: 2, NO_SHOW: 3, CANCELLED: 4 };
-    // 진행 중 → 요청 없음 → 미방문/취소 → 배부/입장 완료 순
+    // 진행 중 → 요청 없음 → 미방문/취소 → 배부/입장 완료 순, 같은 묶음 안에서는 명단 탭 순서 (DL-047)
+    const pOf = (r: MatchRequest) => data.personnel.find((x) => x.id === r.personnel_id);
+    const seqOf = (r: MatchRequest) => pOf(r)?.seq ?? 999;
     const rank = (r: MatchRequest) => (progress(data, r).done ? 3 : none(r) ? 1 : r.status === 'NO_SHOW' || r.status === 'CANCELLED' ? 2 : 0);
     return data.requests
       .filter((r) => !q || (nameOf(data, r.personnel_id)?.name ?? '').includes(q.trim()))
-      .sort((a, b) => rank(a) - rank(b) || order[a.status] - order[b.status] || a.personnel_id.localeCompare(b.personnel_id) || (a.source === 'ROSTER' ? -1 : 1));
+      .sort((a, b) => rank(a) - rank(b) || seqOf(a) - seqOf(b) || (pOf(a)?.name ?? '').localeCompare(pOf(b)?.name ?? '') || (a.source === 'ROSTER' ? -1 : 1));
   }, [data, q]);
 
   const req = data.requests.find((r) => r.id === sel);
@@ -183,7 +184,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
   const [front, setFront] = useState(req.front_requested);
   const [res, setRes] = useState<RecommendResult | null>(null);
   const [pick, setPick] = useState(0);
-  const [nearOn, setNearOn] = useState(nearPref.get(req.id) ?? false);
+  const [place, setPlace] = useState<Place>(nearPref.get(req.id) ?? 'any');
   const groups = parseGroups(groupsText);
   const total = groups.reduce((a, b) => a + b, 0);
   const held = heldFor(data, req.id);
@@ -191,8 +192,9 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
 
   const run = () => {
     const blocks = blocksOf(venue, data, held);
-    const near = partial && nearOn ? allocated.map(span) : undefined;
-    const r = recommend(venue, blocks, { groups, condition: cond, front, near, held: held.length ? held.map(span) : undefined }, pendingGroups(data, req.id));
+    const near = partial && place === 'near' ? allocated.map(span) : undefined;
+    const away = partial && place === 'away' ? allocated.map(span) : undefined;
+    const r = recommend(venue, blocks, { groups, condition: cond, front, near, away, held: held.length ? held.map(span) : undefined }, pendingGroups(data, req.id));
     setRes(r);
     setPick(0);
     c.repo.logRecommendation({
@@ -204,7 +206,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
     });
   };
 
-  // 같은 일행 추가 방문에서 넘어오면 고른 옵션으로 바로 추천을 띄운다
+  // 추가 방문에서 넘어오면 고른 옵션으로 바로 추천을 띄운다
   useEffect(() => {
     if (partial && autoRun.delete(req.id)) run();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -295,8 +297,9 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
           </label>
           {partial && (
             <div className="seg" role="group" aria-label="추가 인원 좌석 위치">
-              <button aria-pressed={!nearOn} onClick={() => { setNearOn(false); setRes(null); }}>아무 데나</button>
-              <button aria-pressed={nearOn} onClick={() => { setNearOn(true); setRes(null); }}>기존 좌석 옆으로</button>
+              {PLACES.map((x) => (
+                <button key={x.v} aria-pressed={place === x.v} onClick={() => { setPlace(x.v); setRes(null); }}>{x.label}</button>
+              ))}
             </div>
           )}
           <button className="primary big" disabled={!groups.length} onClick={run}>연석 추천</button>
@@ -368,24 +371,31 @@ function Result({ c, res, pick, setPick, confirm }: { c: Ctx; res: RecommendResu
 
 export { peopleOf };
 
-/** 배부 완료 후 같은 일행이 더 온 경우: 실제 구성에 추가하고 도착 상태로 돌려 남은 인원만 추천 */
+/** 배부 완료 후 남은 인원(여석)이 따로 온 경우: 실제 구성에 추가하고 도착 상태로 돌려 남은 인원만 추천 */
 /** 추가 방문 인원을 기존 좌석 옆으로 붙일지 (요청별, 이 화면을 쓰는 동안만 기억) */
-const nearPref = new Map<string, boolean>();
+type Place = 'any' | 'near' | 'away';
+const PLACES: { v: Place; label: string }[] = [
+  { v: 'any', label: '아무 데나' },
+  { v: 'near', label: '기존 좌석 옆으로' },
+  { v: 'away', label: '떨어진 자리로' },
+];
+const nearPref = new Map<string, Place>();
 /** 추가 방문 입력 직후 자동으로 추천을 띄울 요청 */
 const autoRun = new Set<string>();
 
 function MoreForm({ c, req }: { c: Ctx; req: MatchRequest }) {
   const [open, setOpen] = useState(false);
   const [t, setT] = useState('');
-  const [near, setNear] = useState(false);
+  const [near, setNear] = useState<Place>('any');
   const g = parseGroups(t);
-  if (!open) return <button className="big" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>+ 같은 일행 추가 방문</button>;
+  if (!open) return <button className="big" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>+ 추가 방문</button>;
   return (
     <div className="list" style={{ marginTop: 8 }}>
       <input inputMode="numeric" placeholder="추가로 온 인원 예: 2" value={t} onChange={(e) => setT(e.target.value)} />
       <div className="seg" role="group" aria-label="추가 인원 좌석 위치">
-        <button aria-pressed={!near} onClick={() => setNear(false)}>아무 데나</button>
-        <button aria-pressed={near} onClick={() => setNear(true)}>기존 좌석 옆으로</button>
+        {PLACES.map((x) => (
+          <button key={x.v} aria-pressed={near === x.v} onClick={() => setNear(x.v)}>{x.label}</button>
+        ))}
       </div>
       <div className="row">
         <button onClick={() => setOpen(false)}>닫기</button>
@@ -554,7 +564,26 @@ function HoldCard({ c, req, held }: { c: Ctx; req: MatchRequest; held: Ticket[] 
             <button onClick={() => c.run(() => c.repo.releaseSeats(data.match.id, held.map((t) => t.id)), '확보를 해제했습니다')}>확보 해제</button>
           )}
         </div>
-      ) : (
+      ) : null}
+      {!open && held.length > 0 && req.status === 'EXPECTED' && (
+        <div className="row">
+          <button
+            className="primary"
+            onClick={() =>
+              c.run(async () => {
+                // 확보한 좌석 그대로 한 번에 배부 (도착 인원 = 확보 좌석 수)
+                const ids = held.map((t) => t.id);
+                await c.repo.updateRequest(req.id, { actual_groups: [ids.length] });
+                await c.repo.releaseSeats(data.match.id, ids);
+                await c.repo.allocate(data.match.id, req.id, [{ size: ids.length, seq: 0, ticketIds: ids }]);
+              }, `확보 좌석 ${held.length}석을 그대로 배부했습니다`)
+            }
+          >
+            확보 좌석 그대로 배부 ({held.length}석)
+          </button>
+        </div>
+      )}
+      {open && (
         <>
           <p className="small mute" style={{ margin: 0 }}>배치도에서 확보할 좌석을 누르거나 쓸어서 선택하세요. ({sel.size}석 선택)</p>
           <SeatMap
