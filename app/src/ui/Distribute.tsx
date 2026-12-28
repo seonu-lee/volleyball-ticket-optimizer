@@ -144,7 +144,7 @@ function OnsiteForm({ c, done }: { c: Ctx; done: () => void }) {
       <h3>현장 추가</h3>
       <input placeholder="이름 (관계자명 또는 방문자명)" value={name} onChange={(e) => setName(e.target.value)} />
       <input placeholder="직책 (선택)" value={role} onChange={(e) => setRole(e.target.value)} />
-      <input placeholder="응원석 인원 예: 4 또는 4+2" inputMode="numeric" value={groups} onChange={(e) => setGroups(e.target.value)} />
+      <GroupInput value={groups} onChange={setGroups} placeholder="응원석 인원" />
       <input placeholder="가족석 인원 (없으면 비워둬)" inputMode="numeric" value={fam} onChange={(e) => setFam(e.target.value)} />
       <div className="row">
         <button onClick={done}>닫기</button>
@@ -238,6 +238,23 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
     }, `${p?.name} ${cand.unitSizes.reduce((a, b) => a + b, 0)}석 배부를 완료했습니다`);
   };
 
+  // 미리 와서 자리를 정해 둔 경우: 추천 후보를 배부하지 않고 이 사람 몫으로 확보만 한다 (DL-049)
+  const holdPick = () => {
+    if (!res) return;
+    const cd = res.candidates[pick];
+    const byKey = new Map(data.tickets.map((t) => [`${t.section}-${t.row_no}-${t.seat_no}`, t.id]));
+    const ids: string[] = [];
+    for (const pc of cd.pieces) for (let n = pc.start; n <= pc.end; n++) ids.push(byKey.get(`${pc.section}-${pc.row}-${n}`)!);
+    const fresh = ids.filter((id) => !held.some((t) => t.id === id));
+    c.run(async () => {
+      await c.repo.updateRequest(req.id, { condition: cond, front_requested: front, actual_groups: groups });
+      const free = held.filter((t) => !ids.includes(t.id)).map((t) => t.id);
+      if (free.length) await c.repo.releaseSeats(data.match.id, free);
+      if (fresh.length) await c.repo.holdSeats(data.match.id, req.id, fresh);
+      setRes(null);
+    }, `${p?.name} 몫으로 ${ids.length}석을 확보했습니다`);
+  };
+
   const hl = new Set<string>();
   const cand = res?.candidates[pick];
   if (cand) for (const pc of cand.pieces) for (let n = pc.start; n <= pc.end; n++) hl.add(`${pc.section}-${pc.row}-${n}`);
@@ -277,8 +294,8 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
       )}
       {(req.status !== 'ALLOCATED' || familyOnlyDone(req, true)) && (
         <div className="card list">
-          <label className="small mute">실제 방문 인원 (일행이 나뉘면 4+2처럼 입력)</label>
-          <input inputMode="numeric" value={groupsText} onChange={(e) => { setGroupsText(e.target.value); setRes(null); }} placeholder="예: 4+2" />
+          <label className="small mute">실제 방문 인원</label>
+          <GroupInput value={groupsText} onChange={(v) => { setGroupsText(v); setRes(null); }} placeholder="인원" />
           <div className="row small mute">
             합계 {total}명{partial ? ` (이미 받은 ${allocated.length}석 포함 ${total + allocated.length}명)` : ''}
             {(partial ? total + allocated.length : total) !== cheerTarget(req) ? <span className="err"> (요청 {cheerTarget(req)}명과 다름)</span> : null}
@@ -317,7 +334,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
         </div>
       )}
 
-      {res && <Result c={c} res={res} pick={pick} setPick={setPick} confirm={confirm} />}
+      {res && <Result c={c} res={res} pick={pick} setPick={setPick} confirm={confirm} hold={req.status === 'EXPECTED' ? holdPick : undefined} />}
 
       {req.status !== 'ALLOCATED' && req.status !== 'NO_SHOW' && <HoldCard c={c} req={req} held={held} />}
 
@@ -331,7 +348,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
   );
 }
 
-function Result({ c, res, pick, setPick, confirm }: { c: Ctx; res: RecommendResult; pick: number; setPick: (n: number) => void; confirm: () => void }) {
+function Result({ c, res, pick, setPick, confirm, hold }: { c: Ctx; res: RecommendResult; pick: number; setPick: (n: number) => void; confirm: () => void; hold?: () => void }) {
   const sh = res.shortage;
   return (
     <div>
@@ -366,6 +383,11 @@ function Result({ c, res, pick, setPick, confirm }: { c: Ctx; res: RecommendResu
           후보 {pick + 1}로 배부 확정
         </button>
       )}
+      {res.candidates.length > 0 && hold && (
+        <button className="big" style={{ marginTop: 6 }} onClick={hold}>
+          후보 {pick + 1}을 미리 확보만 하기 (아직 도착 전)
+        </button>
+      )}
       {res.candidates.length === 0 && <p className="err">배부 가능한 좌석이 없습니다.</p>}
     </div>
   );
@@ -393,7 +415,7 @@ function MoreForm({ c, req }: { c: Ctx; req: MatchRequest }) {
   if (!open) return <button className="big" style={{ marginTop: 8 }} onClick={() => setOpen(true)}>+ 추가 방문</button>;
   return (
     <div className="list" style={{ marginTop: 8 }}>
-      <input inputMode="numeric" placeholder="추가로 온 인원 예: 2" value={t} onChange={(e) => setT(e.target.value)} />
+      <GroupInput value={t} onChange={setT} placeholder="추가로 온 인원" />
       <div className="seg" role="group" aria-label="추가 인원 좌석 위치">
         {PLACES.map((x) => (
           <button key={x.v} aria-pressed={near === x.v} onClick={() => setNear(x.v)}>{x.label}</button>
@@ -513,7 +535,7 @@ function ExtraRequest({ c, req }: { c: Ctx; req: MatchRequest }) {
     <div className="card list">
       <h3>명단 외 추가 요청</h3>
       <p className="small mute" style={{ margin: 0 }}>명단 숫자는 그대로 두고 추가분만 따로 기록합니다. 이 화면에서 원래 요청과 함께 배부합니다.</p>
-      <input inputMode="numeric" placeholder="응원석 예: 2+2" value={t} onChange={(e) => setT(e.target.value)} />
+      <GroupInput value={t} onChange={setT} placeholder="추가 응원석" />
       <input inputMode="numeric" placeholder="가족석 (없으면 비워두기)" value={fam} onChange={(e) => setFam(e.target.value)} />
       <div className="row">
         <button onClick={() => setOpen(false)}>닫기</button>
@@ -597,10 +619,12 @@ function HoldCard({ c, req, held }: { c: Ctx; req: MatchRequest; held: Ticket[] 
             onClick={() =>
               c.run(async () => {
                 // 확보한 좌석 그대로 한 번에 배부 (도착 인원 = 확보 좌석 수)
+                // 이어진 좌석끼리 한 일행으로 묶어 배부 (4+2로 확보했으면 4, 2로 나뉜다)
                 const ids = held.map((t) => t.id);
-                await c.repo.updateRequest(req.id, { actual_groups: [ids.length] });
+                const runs = runsOf(venue, held);
+                await c.repo.updateRequest(req.id, { actual_groups: runs.map((r) => r.length) });
                 await c.repo.releaseSeats(data.match.id, ids);
-                await c.repo.allocate(data.match.id, req.id, [{ size: ids.length, seq: 0, ticketIds: ids }]);
+                await c.repo.allocate(data.match.id, req.id, runs.map((r, i) => ({ size: r.length, seq: i, ticketIds: r.map((t) => t.id) })));
               }, `확보 좌석 ${held.length}석을 그대로 배부했습니다`)
             }
           >
@@ -626,6 +650,45 @@ function HoldCard({ c, req, held }: { c: Ctx; req: MatchRequest; held: Ticket[] 
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+/** 확보 좌석을 이어진 좌석(같은 열, 번호 연속)끼리 묶는다 */
+function runsOf(_venue: unknown, ts: Ticket[]): Ticket[][] {
+  const sorted = [...ts].sort((a, b) => a.section.localeCompare(b.section) || a.row_no - b.row_no || a.seat_no - b.seat_no);
+  const out: Ticket[][] = [];
+  for (const t of sorted) {
+    const last = out[out.length - 1]?.at(-1);
+    if (last && last.section === t.section && last.row_no === t.row_no && last.seat_no + 1 === t.seat_no) out[out.length - 1].push(t);
+    else out.push([t]);
+  }
+  return out;
+}
+
+/** 인원 입력: 기본은 숫자 하나, 동시에 나뉘어 오면 "+ 일행 나누기"로 칸을 늘린다 (휴대폰 숫자 키패드에 +가 없어서, DL-049) */
+function GroupInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder?: string }) {
+  const parts = value === '' ? [''] : value.split('+');
+  const set = (i: number, v: string) => onChange(parts.map((x, k) => (k === i ? v.replace(/\D/g, '') : x)).join('+'));
+  const remove = (i: number) => onChange(parts.filter((_, k) => k !== i).join('+'));
+  return (
+    <div className="list" style={{ gap: 6 }}>
+      {parts.map((x, i) => (
+        <div key={i} className="row" style={{ flexWrap: 'nowrap' }}>
+          <input
+            inputMode="numeric"
+            pattern="[0-9]*"
+            value={x}
+            onChange={(e) => set(i, e.target.value)}
+            placeholder={parts.length > 1 ? `일행 ${i + 1}` : placeholder}
+            style={{ flex: '1 1 auto' }}
+          />
+          {parts.length > 1 && <button onClick={() => remove(i)} aria-label={`일행 ${i + 1} 삭제`} style={{ flex: 'none' }}>×</button>}
+        </div>
+      ))}
+      <button className="small" onClick={() => onChange([...parts, ''].join('+'))} style={{ alignSelf: 'flex-start' }}>
+        + 일행 나누기
+      </button>
     </div>
   );
 }
