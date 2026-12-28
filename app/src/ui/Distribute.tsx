@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Ctx } from './ctx';
 import { fmtGroups, nameOf, parseGroups } from './ctx';
-import { blocksOf, heldFor, pendingGroups, peopleOf, seatsOfRequest } from '../data/selectors';
+import { blocksOf, cheerTarget, expectedAll, familyTarget, heldFor, pendingGroups, peopleOf, seatsOfRequest } from '../data/selectors';
 import { recommend, type Condition, type RecommendResult } from '../engine/recommend';
 import { SeatMap, LEGEND } from './SeatMap';
 import { formatSeats } from '../engine/parser';
@@ -33,7 +33,7 @@ export function Distribute(c: Ctx) {
   }, [data, q]);
 
   const req = data.requests.find((r) => r.id === sel);
-  if (req) return <Panel key={`${req.id}-${req.status}-${(req.actual_groups ?? []).join('+')}`} c={c} req={req} back={() => setSel(null)} />;
+  if (req) return <Panel key={`${req.id}-${req.status}-${(req.actual_groups ?? []).join('+')}-${(req.extra_groups ?? []).join('+')}`} c={c} req={req} back={() => setSel(null)} />;
 
   return (
     <div>
@@ -50,7 +50,7 @@ export function Distribute(c: Ctx) {
                 {r.source === 'ONSITE' && <span className="chip" style={{ marginLeft: 6 }}>{r.note.includes('추가 요청') ? '추가 요청' : '현장'}</span>}
                 <br />
                 <span className="small mute">
-                  응원 {r.cheer_requested}석 ({fmtGroups(r.expected_groups)}){r.family_requested ? ` / 가족 ${r.family_requested}` : ''}
+                  응원 {r.cheer_requested}석 ({fmtGroups(r.expected_groups)}){r.extra_cheer ? ` + 추가 ${r.extra_cheer}` : ''}{r.family_requested || r.extra_family ? ` / 가족 ${r.family_requested}${r.extra_family ? ` + 추가 ${r.extra_family}` : ''}` : ''}
                   {r.actual_groups ? ` / 실제 ${fmtGroups(r.actual_groups)}` : ''}
                 </span>
               </span>
@@ -68,11 +68,11 @@ export function Distribute(c: Ctx) {
 }
 
 /** 명단에는 있지만 이번 경기 요청이 없는 사람 (현장에서 요청하면 그대로 배부 가능) */
-const none = (r: MatchRequest) => r.source === 'ROSTER' && r.status === 'EXPECTED' && r.cheer_requested === 0 && r.family_requested === 0;
+const none = (r: MatchRequest) => r.source === 'ROSTER' && r.status === 'EXPECTED' && cheerTarget(r) === 0 && familyTarget(r) === 0;
 
 /** 가족석만 요청한 사람은 "입장 완료"로 보여준다 */
 export const familyOnlyDone = (r: MatchRequest, entered: boolean) =>
-  r.cheer_requested === 0 && !(r.actual_groups ?? []).length && (r.status === 'ALLOCATED' || (r.status === 'EXPECTED' && entered));
+  cheerTarget(r) === 0 && !(r.actual_groups ?? []).length && (r.status === 'ALLOCATED' || (r.status === 'EXPECTED' && entered));
 export const statusLabel = (r: MatchRequest, entered = false) => (familyOnlyDone(r, entered) ? '입장 완료' : STATUS[r.status]);
 
 type ChipInfo = { label: string; cls: string };
@@ -84,25 +84,27 @@ type ChipInfo = { label: string; cls: string };
  */
 export function progress(d: MatchData, r: MatchRequest): { chips: ChipInfo[]; done: boolean } {
   if (none(r)) return { chips: [{ label: '요청 없음', cls: 'NONE' }], done: false };
-  const hasCheer = r.cheer_requested > 0 || (r.actual_groups ?? []).length > 0;
-  const hasFamily = r.family_requested > 0;
+  const need = cheerTarget(r);
+  const famNeed = familyTarget(r);
+  const hasCheer = need > 0 || (r.actual_groups ?? []).length > 0;
+  const hasFamily = famNeed > 0;
   const chips: ChipInfo[] = [];
   let done = true;
 
   if (hasCheer) {
     if (r.status === 'ALLOCATED') {
       const seats = seatsOfRequest(d, r.id).length;
-      if (seats >= r.cheer_requested) chips.push({ label: '배부 완료', cls: 'DONE' });
-      else { chips.push({ label: `배부 ${seats}/${r.cheer_requested}`, cls: 'ARRIVED' }); done = false; }
+      if (seats >= need) chips.push({ label: '배부 완료', cls: 'DONE' });
+      else { chips.push({ label: `배부 ${seats}/${need}`, cls: 'ARRIVED' }); done = false; }
     } else { chips.push({ label: STATUS[r.status], cls: r.status }); done = false; }
   }
 
   if (hasFamily) {
     const entered = d.familyEntries.filter((f) => f.request_id === r.id).reduce((a, f) => a + f.entered_count, 0);
-    if (entered >= r.family_requested) chips.push({ label: '입장 완료', cls: 'DONE' });
+    if (entered >= famNeed) chips.push({ label: '입장 완료', cls: 'DONE' });
     else {
       done = false;
-      if (entered > 0) chips.push({ label: `입장 ${entered}/${r.family_requested}`, cls: 'ARRIVED' });
+      if (entered > 0) chips.push({ label: `입장 ${entered}/${famNeed}`, cls: 'ARRIVED' });
       else if (hasCheer) chips.push({ label: '미입장', cls: 'EXPECTED' });
       else chips.push({ label: r.status === 'NO_SHOW' || r.status === 'CANCELLED' ? STATUS[r.status] : '미입장', cls: r.status === 'ALLOCATED' ? 'EXPECTED' : r.status });
     }
@@ -173,13 +175,13 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
   const doneSizes = data.groups
     .filter((g) => g.request_id === req.id && data.allocations.some((a) => a.group_id === g.id && !a.cancelled_at))
     .map((g) => g.size);
-  const remaining = [...(req.actual_groups ?? req.expected_groups)];
+  const remaining = [...(req.actual_groups ?? expectedAll(req))];
   for (const s of doneSizes) {
     const i = remaining.indexOf(s);
     if (i >= 0) remaining.splice(i, 1);
   }
   const partial = allocated.length > 0 && req.status !== 'ALLOCATED';
-  const [groupsText, setGroupsText] = useState(fmtGroups(partial ? remaining : req.actual_groups ?? req.expected_groups).replace('-', ''));
+  const [groupsText, setGroupsText] = useState(fmtGroups(partial ? remaining : req.actual_groups ?? expectedAll(req)).replace('-', ''));
   const [cond, setCond] = useState<Condition>(req.condition);
   const [front, setFront] = useState(req.front_requested);
   const [res, setRes] = useState<RecommendResult | null>(null);
@@ -253,7 +255,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
           <Chips d={data} r={req} />
         </div>
         <p className="small mute" style={{ margin: 0 }}>
-          응원석 {req.cheer_requested} / 가족석 {req.family_requested} / 명단 구성 {fmtGroups(req.expected_groups)}
+          응원석 {req.cheer_requested}{req.extra_cheer ? ` + 추가 ${req.extra_cheer}(${fmtGroups(req.extra_groups ?? [])})` : ''} / 가족석 {req.family_requested}{req.extra_family ? ` + 추가 ${req.extra_family}` : ''} / 명단 구성 {fmtGroups(req.expected_groups)}
           {req.note ? ` / 비고: ${req.note}` : ''}
         </p>
       </div>
@@ -279,7 +281,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
           <input inputMode="numeric" value={groupsText} onChange={(e) => { setGroupsText(e.target.value); setRes(null); }} placeholder="예: 4+2" />
           <div className="row small mute">
             합계 {total}명{partial ? ` (이미 받은 ${allocated.length}석 포함 ${total + allocated.length}명)` : ''}
-            {(partial ? total + allocated.length : total) !== req.cheer_requested ? <span className="err"> (명단 {req.cheer_requested}명과 다름)</span> : null}
+            {(partial ? total + allocated.length : total) !== cheerTarget(req) ? <span className="err"> (요청 {cheerTarget(req)}명과 다름)</span> : null}
           </div>
           {groups.length > 1 && (
             <>
@@ -420,12 +422,12 @@ function FamilyCard({ c, req }: { c: Ctx; req: MatchRequest }) {
   const entries = c.data.familyEntries.filter((f) => f.request_id === req.id);
   const entered = entries.reduce((a, f) => a + f.entered_count, 0);
   const [n, setN] = useState('');
-  const left = req.family_requested - entered;
+  const left = familyTarget(req) - entered;
   return (
     <div className="card list">
       <h3>가족석</h3>
       <p className="small" style={{ margin: 0 }}>
-        명단 {req.family_requested}명 / 입장 <b>{entered}</b>명
+        요청 {familyTarget(req)}명{req.extra_family ? ` (명단 ${req.family_requested} + 추가 ${req.extra_family})` : ''} / 입장 <b>{entered}</b>명
         {left > 0 ? <span className="mute"> (미입장 {left}명)</span> : left < 0 ? <span className="err"> (명단 대비 +{-left}명)</span> : entered > 0 ? <span className="okc"> (명단과 같음)</span> : null}
       </p>
       <div className="row">
@@ -455,7 +457,7 @@ function FamilyCard({ c, req }: { c: Ctx; req: MatchRequest }) {
   );
 }
 
-/** 명단 외 추가 요청 (예: 감독이 2+2 추가 요청). 원래 명단 숫자는 그대로 두고 별도 요청으로 기록 */
+/** 명단 외 추가 요청 (예: 감독이 2+2 추가 요청). 명단 숫자는 그대로 두고 같은 줄에 추가분만 따로 기록 (DL-048) */
 function ExtraRequest({ c, req }: { c: Ctx; req: MatchRequest }) {
   const [open, setOpen] = useState(false);
   const [t, setT] = useState('');
@@ -463,14 +465,35 @@ function ExtraRequest({ c, req }: { c: Ctx; req: MatchRequest }) {
   const p = nameOf(c.data, req.personnel_id);
   const g = parseGroups(t);
   const famN = Number(fam) || 0;
-  const extras = c.data.requests.filter((r) => r.personnel_id === req.personnel_id && r.source === 'ONSITE');
-  const list = extras.length > 0 && (
+  const add = g.reduce((a, b) => a + b, 0);
+  const hasExtra = (req.extra_cheer ?? 0) > 0 || (req.extra_family ?? 0) > 0;
+  const seats = seatsOfRequest(c.data, req.id).length;
+  // 예전 방식(별도 줄)으로 기록된 추가 요청
+  const legacy = c.data.requests.filter((r) => r.personnel_id === req.personnel_id && r.source === 'ONSITE');
+
+  const summary = (hasExtra || legacy.length > 0) && (
     <div className="card list">
-      <h3>이 사람의 추가 요청 {extras.length}건</h3>
-      {extras.map((x) => (
-        <div key={x.id} className="row" style={{ flexWrap: 'nowrap' }}>
+      <h3>명단 외 추가 요청</h3>
+      {hasExtra && (
+        <div className="row" style={{ flexWrap: 'nowrap' }}>
           <span className="small" style={{ flex: '1 1 auto' }}>
-            응원 {x.cheer_requested}석 ({fmtGroups(x.expected_groups)}){x.family_requested ? ` / 가족 ${x.family_requested}` : ''} / {STATUS[x.status]}
+            응원 +{req.extra_cheer ?? 0}석{req.extra_groups?.length ? ` (${fmtGroups(req.extra_groups)})` : ''}
+            {req.extra_family ? ` / 가족 +${req.extra_family}` : ''}
+          </span>
+          <button
+            className="danger"
+            disabled={seats > req.cheer_requested}
+            title={seats > req.cheer_requested ? '추가분 좌석이 이미 배부되었습니다. 배부를 먼저 취소하세요' : ''}
+            onClick={() => c.run(() => c.repo.updateRequest(req.id, { extra_cheer: 0, extra_family: 0, extra_groups: [] }), '추가 요청을 취소했습니다')}
+          >
+            추가 취소
+          </button>
+        </div>
+      )}
+      {legacy.map((x) => (
+        <div key={x.id} className="row" style={{ flexWrap: 'nowrap' }}>
+          <span className="small mute" style={{ flex: '1 1 auto' }}>
+            (별도 기록) 응원 {x.cheer_requested}석{x.family_requested ? ` / 가족 ${x.family_requested}` : ''} / {STATUS[x.status]}
           </span>
           <DeleteReq c={c} id={x.id} disabled={x.status === 'ALLOCATED'} />
         </div>
@@ -480,7 +503,7 @@ function ExtraRequest({ c, req }: { c: Ctx; req: MatchRequest }) {
   if (!open)
     return (
       <>
-        {list}
+        {summary}
         <button className="big" style={{ marginBottom: 4 }} onClick={() => setOpen(true)}>
           + 명단 외 추가 요청
         </button>
@@ -489,7 +512,7 @@ function ExtraRequest({ c, req }: { c: Ctx; req: MatchRequest }) {
   return (
     <div className="card list">
       <h3>명단 외 추가 요청</h3>
-      <p className="small mute" style={{ margin: 0 }}>원래 명단 숫자는 그대로 두고 추가분만 따로 기록합니다. 도착하면 배부 목록의 "추가 요청" 항목에서 배부합니다.</p>
+      <p className="small mute" style={{ margin: 0 }}>명단 숫자는 그대로 두고 추가분만 따로 기록합니다. 이 화면에서 원래 요청과 함께 배부합니다.</p>
       <input inputMode="numeric" placeholder="응원석 예: 2+2" value={t} onChange={(e) => setT(e.target.value)} />
       <input inputMode="numeric" placeholder="가족석 (없으면 비워두기)" value={fam} onChange={(e) => setFam(e.target.value)} />
       <div className="row">
@@ -499,13 +522,15 @@ function ExtraRequest({ c, req }: { c: Ctx; req: MatchRequest }) {
           disabled={!g.length && !famN}
           onClick={() =>
             c.run(async () => {
-              await c.repo.addRequests(c.data.match.id, [
-                { name: p?.name ?? '', role: p?.role ?? '', cheer: g.reduce((a, b) => a + b, 0), family: famN, note: `추가 요청 ${g.join('+')}`.trim(), source: 'ONSITE', pending: true },
-              ]);
+              await c.repo.updateRequest(req.id, {
+                extra_cheer: (req.extra_cheer ?? 0) + add,
+                extra_family: (req.extra_family ?? 0) + famN,
+                extra_groups: [...(req.extra_groups ?? []), ...g],
+              });
               setOpen(false);
               setT('');
               setFam('');
-            }, `${p?.name} 추가 요청을 기록했습니다`)
+            }, `${p?.name} 추가 요청을 기록했습니다${req.status === 'ALLOCATED' && add ? '. 도착하면 "+ 추가 방문"으로 배부하세요' : ''}`)
           }
         >
           기록

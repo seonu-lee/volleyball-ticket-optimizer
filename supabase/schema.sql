@@ -231,6 +231,13 @@ grant execute on function cancel_allocation(uuid,uuid) to authenticated;
 grant execute on function close_match(uuid,int) to authenticated;
 
 -- ---------------------------------------------------------------
+-- 명단 외 추가 요청 (DL-048)
+-- ---------------------------------------------------------------
+alter table match_requests add column if not exists extra_cheer int not null default 0 check (extra_cheer >= 0);
+alter table match_requests add column if not exists extra_family int not null default 0 check (extra_family >= 0);
+alter table match_requests add column if not exists extra_groups int[] not null default '{}';
+
+-- ---------------------------------------------------------------
 -- 좌석 미리 확보: 어떤 요청 몫인지 (DL-044)
 -- ---------------------------------------------------------------
 alter table tickets add column if not exists held_for uuid references match_requests(id) on delete set null;

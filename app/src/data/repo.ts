@@ -303,7 +303,7 @@ export class LocalRepo implements Repo {
     // 실제 구성 인원을 다 받았으면 배부 완료, 일부만 받았으면(티켓 부족) 도착 상태 유지
     const myGroups = new Set(this.s.groups.filter((g) => g.request_id === requestId).map((g) => g.id));
     const got = this.s.allocations.filter((a) => myGroups.has(a.group_id) && !a.cancelled_at).length;
-    const want = (r.actual_groups ?? r.expected_groups).reduce((a, b) => a + b, 0);
+    const want = (r.actual_groups ?? [...r.expected_groups, ...(r.extra_groups ?? [])]).reduce((a, b) => a + b, 0);
     r.status = got >= want ? 'ALLOCATED' : 'ARRIVED';
     if (!r.arrived_at) r.arrived_at = at;
     this.log(matchId, 'allocation', requestId, 'allocate', { groups });
@@ -342,7 +342,7 @@ export class LocalRepo implements Repo {
     this.s.familyEntries.push({ id: uid(), request_id: requestId, entered_count: count, entered_at: now() });
     // 가족석만 요청한 사람은 입장하면 완료 처리 (응원석이 있는 사람의 상태는 응원석 배부 기준)
     const r = this.s.requests.find((x) => x.id === requestId);
-    if (r && r.cheer_requested === 0 && !(r.actual_groups ?? []).length && r.status === 'EXPECTED') {
+    if (r && r.cheer_requested + (r.extra_cheer ?? 0) === 0 && !(r.actual_groups ?? []).length && r.status === 'EXPECTED') {
       r.status = 'ALLOCATED';
       r.arrived_at = r.arrived_at ?? now();
     }

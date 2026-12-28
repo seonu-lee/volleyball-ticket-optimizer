@@ -63,7 +63,7 @@ export function StatusTab(c: Ctx) {
   };
   const exportRequests = () =>
     download(`요청_${tag}.csv`, [
-      ['이름', '직책', '경로', '명단 응원석', '명단 구성', '실제 구성', '일행끼리 자리', '받은 좌석 수', '받은 좌석', '가족석 요청', '가족석 입장', '상태', '도착 시각', '비고'],
+      ['이름', '직책', '경로', '명단 응원석', '명단 구성', '추가 요청 응원', '실제 구성', '일행끼리 자리', '받은 좌석 수', '받은 좌석', '가족석 요청', '추가 요청 가족', '가족석 입장', '상태', '도착 시각', '비고'],
       ...data.requests.map((r) => {
         const p = nameOf(data, r.personnel_id);
         const seats = seatsOfRequest(data, r.id);
@@ -75,11 +75,13 @@ export function StatusTab(c: Ctx) {
           r.source === 'ROSTER' ? '명단' : r.note.includes('추가 요청') ? '추가 요청' : '현장',
           r.cheer_requested,
           fmtGroups(r.expected_groups),
+          r.extra_cheer ?? 0,
           fmtGroups(r.actual_groups),
           groups.length > 1 ? COND.find((x) => x.v === r.condition)?.label ?? r.condition : '',
           seats.length,
           formatSeats(seats.map((t) => ({ section: t.section, row: t.row_no, num: t.seat_no }))).replace(/\n/g, ' / '),
           r.family_requested,
+          r.extra_family ?? 0,
           famIn,
           progress(data, r).chips.map((x) => x.label).join(' / '),
           r.arrived_at ? localTime(r.arrived_at) : '',

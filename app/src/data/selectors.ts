@@ -28,16 +28,20 @@ export function pendingGroups(d: MatchData, exceptId?: string): number[] {
   return d.requests
     // 자기 몫 좌석을 미리 확보해 둔 요청은 이미 자리가 있으므로 남은 블록에서 찾지 않는다 (DL-044)
     .filter((r) => r.status === 'EXPECTED' && r.id !== exceptId && heldFor(d, r.id).length < peopleOf(r))
-    .flatMap((r) => (r.condition === 'C' ? [sum(r.expected_groups)] : r.expected_groups));
+    .flatMap((r) => (r.condition === 'C' ? [sum(expectedAll(r))] : expectedAll(r)));
 }
 
 /** 배부 완료 상태지만 명단 요청 수보다 적게 받은 경우 남은 인원 */
 export function remainingCheer(d: MatchData, r: MatchRequest): number {
   if (r.status !== 'ALLOCATED') return 0;
-  return Math.max(0, r.cheer_requested - seatsOfRequest(d, r.id).length);
+  return Math.max(0, cheerTarget(r) - seatsOfRequest(d, r.id).length);
 }
 
-export const peopleOf = (r: MatchRequest) => sum(r.actual_groups ?? r.expected_groups);
+/** 명단 + 명단 외 추가 요청 (DL-048) */
+export const cheerTarget = (r: MatchRequest) => r.cheer_requested + (r.extra_cheer ?? 0);
+export const familyTarget = (r: MatchRequest) => r.family_requested + (r.extra_family ?? 0);
+export const expectedAll = (r: MatchRequest) => [...r.expected_groups, ...(r.extra_groups ?? [])];
+export const peopleOf = (r: MatchRequest) => sum(r.actual_groups ?? expectedAll(r));
 
 export interface Inventory {
   initial: number;

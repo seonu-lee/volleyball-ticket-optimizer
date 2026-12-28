@@ -55,6 +55,10 @@ export interface MatchRequest {
   actual_groups: number[] | null; // 도착 시 확인한 구성
   status: RequestStatus;
   arrived_at: string | null;
+  // 명단 외 추가 요청 (DL-048): 명단 숫자와 따로 기록해 같은 줄에서 처리
+  extra_cheer?: number;
+  extra_family?: number;
+  extra_groups?: number[];
 }
 
 export interface RequestGroup {
