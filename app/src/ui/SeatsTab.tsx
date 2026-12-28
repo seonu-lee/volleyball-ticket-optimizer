@@ -56,7 +56,7 @@ export function SeatsTab(c: Ctx) {
   return (
     <div>
       <div className="card list">
-        <h2>좌석 등록</h2>
+        <h3 style={{ margin: 0 }}>등록할 티켓 종류</h3>
         <select value={target} onChange={(e) => setTarget(e.target.value)} aria-label="등록 구분">
           <option value="INITIAL">최초 보유 티켓</option>
           {openIssues.map((e, i) => (

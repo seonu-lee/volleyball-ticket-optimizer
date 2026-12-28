@@ -98,16 +98,21 @@ const empty = (): Store => ({
 export class LocalRepo implements Repo {
   kind = 'local' as const;
   private s: Store;
-  constructor() {
+  private key: string;
+  /** 체험 데이터 전체 삭제 */
+  reset() { this.s = empty(); this.save(); }
+  /** key: 체험 모드는 따로 저장해 실제 기록과 섞이지 않게 한다 (DL-052) */
+  constructor(key: string = KEY) {
+    this.key = key;
     let s = empty();
     try {
-      const raw = localStorage.getItem(KEY);
+      const raw = localStorage.getItem(key);
       if (raw) s = { ...s, ...JSON.parse(raw) };
     } catch { /* 저장소 없음 */ }
     this.s = s;
   }
   private save() {
-    try { localStorage.setItem(KEY, JSON.stringify(this.s)); } catch { /* 용량 초과 등 */ }
+    try { localStorage.setItem(this.key, JSON.stringify(this.s)); } catch { /* 용량 초과 등 */ }
   }
   private log(match_id: string | null, entity: string, entity_id: string, action: string, detail: unknown = null) {
     this.s.audit.push({ id: uid(), match_id, entity, entity_id, action, detail, at: now() });

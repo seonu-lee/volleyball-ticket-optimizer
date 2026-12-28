@@ -1,8 +1,9 @@
 // 현장 배부 화면: 이름 검색 → 인원/구성 확인 → 추천 → 확정
 import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import type { Ctx } from './ctx';
 import { fmtGroups, nameOf, parseGroups } from './ctx';
-import { blocksOf, cheerTarget, expectedAll, familyTarget, heldFor, pendingGroups, peopleOf, seatsOfRequest } from '../data/selectors';
+import { blocksOf, cheerTarget, expectedAll, familyTarget, heldFor, inventory, pendingGroups, peopleOf, seatsOfRequest } from '../data/selectors';
 import { recommend, type Condition, type RecommendResult } from '../engine/recommend';
 import { SeatMap, LEGEND } from './SeatMap';
 import { formatSeats } from '../engine/parser';
@@ -16,11 +17,13 @@ export const COND: { v: Condition; label: string }[] = [
   { v: 'D', label: '따로' },
 ];
 
-export function Distribute(c: Ctx) {
+export function Distribute(c: Ctx & { mode?: 'live' | 'hold' }) {
   const { data } = c;
+  const hold = c.mode === 'hold';
   const [q, setQ] = useState('');
   const [sel, setSel] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const inv = inventory(data);
 
   const list = useMemo(() => {
     // 진행 중 → 요청 없음 → 미방문/취소 → 배부/입장 완료 순, 같은 묶음 안에서는 명단 탭 순서 (DL-047)
@@ -29,24 +32,35 @@ export function Distribute(c: Ctx) {
     const rank = (r: MatchRequest) => (progress(data, r).done ? 3 : none(r) ? 1 : r.status === 'NO_SHOW' || r.status === 'CANCELLED' ? 2 : 0);
     return data.requests
       .filter((r) => !q || (nameOf(data, r.personnel_id)?.name ?? '').includes(q.trim()))
+      // 미리 확보 단계: 아직 안 온 응원석 요청만
+      .filter((r) => !hold || (r.status === 'EXPECTED' && cheerTarget(r) > 0))
       .sort((a, b) => rank(a) - rank(b) || seqOf(a) - seqOf(b) || (pOf(a)?.name ?? '').localeCompare(pOf(b)?.name ?? '') || (a.source === 'ROSTER' ? -1 : 1));
-  }, [data, q]);
+  }, [data, q, hold]);
 
   const req = data.requests.find((r) => r.id === sel);
-  if (req) return <Panel key={`${req.id}-${req.status}-${(req.actual_groups ?? []).join('+')}-${(req.extra_groups ?? []).join('+')}`} c={c} req={req} back={() => setSel(null)} />;
+  const short = inv.confirmedShortage || inv.expectedShortage;
 
   return (
     <div>
-      <div className="card">
-        <input placeholder="이름 검색" value={q} onChange={(e) => setQ(e.target.value)} aria-label="이름 검색" />
-      </div>
-      <div className="list">
+      {!hold && (
+        <div className="livebar" role="group" aria-label="재고 현황">
+          <div><b>{inv.available}</b><small>남은 표</small></div>
+          <div><b>{inv.expectedPeople + inv.waitingPeople}</b><small>아직 못 받은 인원</small></div>
+          <div className={short ? 'bad' : 'good'}><b>{short}</b><small>{inv.confirmedShortage ? '확정 부족' : '예상 부족'}</small></div>
+        </div>
+      )}
+      <label className="search">
+        <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#5B6475" strokeWidth="2" strokeLinecap="round"><circle cx="11" cy="11" r="6.5" /><path d="M16 16l4 4" /></svg>
+        <input placeholder="이름으로 찾기" value={q} onChange={(e) => setQ(e.target.value)} aria-label="이름으로 찾기" />
+      </label>
+      <div className="list" style={{ gap: 8 }}>
         {list.map((r) => {
           const p = nameOf(data, r.personnel_id);
+          const done = progress(data, r).done;
           return (
-            <button className="item card" style={{ margin: 0 }} key={r.id} onClick={() => setSel(r.id)}>
+            <motion.button layout="position" transition={{ duration: 0.2 }} className={`item ${done ? 'done' : ''}`} key={r.id} onClick={() => setSel(r.id)}>
               <span>
-                <b>{p?.name}</b> <span className="mute small">{p?.role}</span>
+                <b className="nm">{p?.name}</b> <span className="mute small">{p?.role}</span>
                 {r.source === 'ONSITE' && <span className="chip" style={{ marginLeft: 6 }}>{r.note.includes('추가 요청') ? '추가 요청' : '현장'}</span>}
                 <br />
                 <span className="small mute">
@@ -55,15 +69,47 @@ export function Distribute(c: Ctx) {
                 </span>
               </span>
               <Chips d={data} r={r} />
-            </button>
+            </motion.button>
           );
         })}
-        {!list.length && <p className="mute">등록된 명단이 없습니다. 명단 탭에서 먼저 등록하세요.</p>}
+        {!list.length && <p className="mute">{hold ? '확보할 수 있는 요청이 없습니다.' : '등록된 명단이 없습니다. 명단 단계에서 먼저 등록하세요.'}</p>}
       </div>
-      <div className="card">
-        {adding ? <OnsiteForm c={c} done={() => setAdding(false)} /> : <button className="big" onClick={() => setAdding(true)}>+ 명단에 없는 사람 현장 추가</button>}
-      </div>
+      {!hold && (
+        <div className="card">
+          {adding ? <OnsiteForm c={c} done={() => setAdding(false)} /> : <button className="big" onClick={() => setAdding(true)}>+ 명단에 없는 사람 현장 추가</button>}
+        </div>
+      )}
+      <AnimatePresence>
+        {req && (
+          <Sheet key="sheet" onClose={() => setSel(null)} label={`${nameOf(data, req.personnel_id)?.name ?? ''} 배부`}>
+            <Panel key={`${req.id}-${req.status}-${(req.actual_groups ?? []).join('+')}-${(req.extra_groups ?? []).join('+')}`} c={c} req={req} back={() => setSel(null)} hold={hold} />
+          </Sheet>
+        )}
+      </AnimatePresence>
     </div>
+  );
+}
+
+/** 아래에서 올라오는 시트 (Motion). 바깥을 누르거나 닫기 버튼으로 닫는다 */
+export function Sheet({ children, onClose, label }: { children: React.ReactNode; onClose: () => void; label: string }) {
+  const reduce = useReducedMotion();
+  return (
+    <>
+      <motion.div className="sheet-back" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+      <motion.section
+        className="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        initial={reduce ? { opacity: 0 } : { y: '100%' }}
+        animate={reduce ? { opacity: 1 } : { y: 0 }}
+        exit={reduce ? { opacity: 0 } : { y: '100%' }}
+        transition={{ type: 'spring', damping: 32, stiffness: 320 }}
+      >
+        <div className="sheet-grip"><span /></div>
+        {children}
+      </motion.section>
+    </>
   );
 }
 
@@ -167,7 +213,7 @@ function OnsiteForm({ c, done }: { c: Ctx; done: () => void }) {
   );
 }
 
-function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }) {
+function Panel({ c, req, back, hold }: { c: Ctx; req: MatchRequest; back: () => void; hold?: boolean }) {
   const { data, venue } = c;
   const p = nameOf(data, req.personnel_id);
   const allocated = seatsOfRequest(data, req.id);
@@ -262,14 +308,18 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
 
   return (
     <div>
-      <button onClick={back} style={{ marginTop: 10 }}>← 목록</button>
-      <div className="card">
+      <div className="card" style={{ marginTop: 0 }}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
           <h2 style={{ flex: 'none' }}>
             {p?.name} <span className="mute small">{p?.role}</span>
             {req.source === 'ONSITE' && <span className="chip" style={{ marginLeft: 6 }}>{req.note.includes('추가 요청') ? '추가 요청' : '현장'}</span>}
           </h2>
-          <Chips d={data} r={req} />
+          <span className="row" style={{ flex: 'none', gap: 6 }}>
+            <Chips d={data} r={req} />
+            <button className="icon-btn plain" aria-label="닫기" onClick={back} style={{ background: 'var(--bg)' }}>
+              <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#1B2B4B" strokeWidth="2.2" strokeLinecap="round"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+          </span>
         </div>
         <p className="small mute" style={{ margin: 0 }}>
           응원석 {req.cheer_requested}{req.extra_cheer ? ` + 추가 ${req.extra_cheer}(${fmtGroups(req.extra_groups ?? [])})` : ''} / 가족석 {req.family_requested}{req.extra_family ? ` + 추가 ${req.extra_family}` : ''} / 명단 구성 {fmtGroups(req.expected_groups)}
@@ -277,6 +327,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
         </p>
       </div>
 
+      {hold && <HoldCard c={c} req={req} held={held} />}
       {req.source === 'ROSTER' && <ExtraRequest c={c} req={req} />}
 
       {allocated.length > 0 && (
@@ -334,11 +385,11 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
         </div>
       )}
 
-      {res && <Result c={c} res={res} pick={pick} setPick={setPick} confirm={confirm} hold={req.status === 'EXPECTED' ? holdPick : undefined} />}
+      {res && <Result c={c} res={res} pick={pick} setPick={setPick} confirm={hold ? undefined : confirm} hold={req.status === 'EXPECTED' ? holdPick : undefined} />}
 
-      {req.status !== 'ALLOCATED' && req.status !== 'NO_SHOW' && <HoldCard c={c} req={req} held={held} />}
+      {!hold && req.status !== 'ALLOCATED' && req.status !== 'NO_SHOW' && <HoldCard c={c} req={req} held={held} />}
 
-      <FamilyCard c={c} req={req} />
+      {!hold && <FamilyCard c={c} req={req} />}
 
       <div className="card">
         {LEGEND}
@@ -348,7 +399,7 @@ function Panel({ c, req, back }: { c: Ctx; req: MatchRequest; back: () => void }
   );
 }
 
-function Result({ c, res, pick, setPick, confirm, hold }: { c: Ctx; res: RecommendResult; pick: number; setPick: (n: number) => void; confirm: () => void; hold?: () => void }) {
+function Result({ c, res, pick, setPick, confirm, hold }: { c: Ctx; res: RecommendResult; pick: number; setPick: (n: number) => void; confirm?: () => void; hold?: () => void }) {
   const sh = res.shortage;
   return (
     <div>
@@ -378,14 +429,14 @@ function Result({ c, res, pick, setPick, confirm, hold }: { c: Ctx; res: Recomme
           <ul>{cand.reasons.map((r, k) => <li key={k}>{r}</li>)}</ul>
         </button>
       ))}
-      {res.candidates.length > 0 && (
+      {res.candidates.length > 0 && confirm && (
         <button className="primary big" onClick={confirm}>
           후보 {pick + 1}로 배부 확정
         </button>
       )}
       {res.candidates.length > 0 && hold && (
-        <button className="big" style={{ marginTop: 6 }} onClick={hold}>
-          후보 {pick + 1}을 미리 확보만 하기 (아직 도착 전)
+        <button className={confirm ? 'big' : 'primary big'} style={{ marginTop: 6 }} onClick={hold}>
+          {confirm ? `후보 ${pick + 1}을 미리 확보만 하기 (아직 도착 전)` : `후보 ${pick + 1}로 미리 확보`}
         </button>
       )}
       {res.candidates.length === 0 && <p className="err">배부 가능한 좌석이 없습니다.</p>}
