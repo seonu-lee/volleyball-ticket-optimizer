@@ -264,6 +264,15 @@ export class SupabaseRepo implements Repo {
   async closeMatch(matchId: string, physicalRemaining: number) {
     check(await this.sb.rpc('close_match', { p_match: matchId, p_physical: physicalRemaining }));
   }
+  async reopenMatch(matchId: string) {
+    // 마감 때 회수(RETURNED)된 좌석은 확보 중이던 좌석이면 다시 확보, 아니면 배부 가능으로
+    check(await this.sb.from('tickets').update({ status: 'HELD' }).eq('match_id', matchId).eq('status', 'RETURNED').not('held_for', 'is', null));
+    check(await this.sb.from('tickets').update({ status: 'AVAILABLE' }).eq('match_id', matchId).eq('status', 'RETURNED'));
+    check(await this.sb.from('match_requests').update({ status: 'EXPECTED' }).eq('match_id', matchId).eq('status', 'NO_SHOW'));
+    check(await this.sb.from('inventory_counts').delete().eq('match_id', matchId));
+    check(await this.sb.from('matches').update({ status: 'LIVE' }).eq('id', matchId));
+    await this.audit(matchId, 'match', matchId, 'reopen', {});
+  }
   async logRecommendation(log: Omit<RecommendationLog, 'id' | 'created_at'>) {
     await this.sb.from('recommendation_logs').insert(log);
   }

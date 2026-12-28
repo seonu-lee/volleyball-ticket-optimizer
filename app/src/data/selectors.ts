@@ -44,6 +44,7 @@ export const expectedAll = (r: MatchRequest) => [...r.expected_groups, ...(r.ext
 export const peopleOf = (r: MatchRequest) => sum(r.actual_groups ?? expectedAll(r));
 
 export interface Inventory {
+  waitingLeft: number; // 도착 처리했지만 좌석을 못 받은 인원 (마감 후에도 계산)
   initial: number;
   extra: number;
   total: number;
@@ -63,11 +64,15 @@ export interface Inventory {
 export function inventory(d: MatchData): Inventory {
   const c = (f: (t: Ticket) => boolean) => d.tickets.filter(f).length;
   const available = c((t) => t.status === 'AVAILABLE');
-  const expectedPeople =
+  // 마감한 경기는 더 올 사람이 없으므로 수요/부족을 0으로 본다 (DL-051)
+  const closed = d.match.status === 'CLOSED';
+  const expectedPeople = closed ? 0 :
     sum(d.requests.filter((r) => r.status === 'EXPECTED').map(peopleOf)) + sum(d.requests.map((r) => remainingCheer(d, r)));
   // 도착했지만 아직 못 받은 인원 (같은 일행 추가 방문이면 이미 받은 좌석은 뺀다)
-  const waitingPeople = sum(d.requests.filter((r) => r.status === 'ARRIVED').map((r) => Math.max(0, peopleOf(r) - seatsOfRequest(d, r.id).length)));
+  const waitingLeft = sum(d.requests.filter((r) => r.status === 'ARRIVED').map((r) => Math.max(0, peopleOf(r) - seatsOfRequest(d, r.id).length)));
+  const waitingPeople = closed ? 0 : waitingLeft;
   return {
+    waitingLeft,
     initial: c((t) => t.source === 'INITIAL'),
     extra: c((t) => t.source === 'EXTRA'),
     total: d.tickets.length,

@@ -119,10 +119,16 @@ export function StatusTab(c: Ctx) {
       <div className="card list">
         <h2>경기 마감 (2세트 종료 회수)</h2>
         {closed ? (
+          <>
           <p>
             마감 완료. 실물 잔여 {data.inventoryCount?.physical_remaining} / 시스템 잔여 {data.inventoryCount?.system_remaining}
             {data.inventoryCount && data.inventoryCount.physical_remaining !== data.inventoryCount.system_remaining ? <b className="err"> (불일치)</b> : <b className="okc"> (일치)</b>}
+            {inv.waitingLeft > 0 && <><br /><span className="err small">도착 처리했지만 좌석을 받지 못한 인원 {inv.waitingLeft}명이 있습니다. 실제로 배부했다면 마감을 취소하고 배부를 기록하세요.</span></>}
           </p>
+          <button onClick={() => { if (confirm('마감을 취소할까요? 회수한 티켓은 배부 가능으로, 미방문 처리는 미배부로 돌아갑니다. 다시 마감하면 실물 잔여를 새로 입력합니다.')) c.run(() => c.repo.reopenMatch(data.match.id), '마감을 취소했습니다'); }}>
+            마감 취소
+          </button>
+          </>
         ) : (
           <>
             <p className="small mute" style={{ margin: 0 }}>

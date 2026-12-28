@@ -42,6 +42,8 @@ export interface Repo {
   addFamilyEntry(matchId: string, requestId: string, count: number): Promise<void>;
   deleteFamilyEntry(matchId: string, entryId: string): Promise<void>;
   closeMatch(matchId: string, physicalRemaining: number): Promise<void>;
+  /** 마감 취소: 회수한 좌석과 미방문 처리를 되돌린다 (DL-051) */
+  reopenMatch(matchId: string): Promise<void>;
   logRecommendation(log: Omit<RecommendationLog, 'id' | 'created_at'>): Promise<void>;
   exportAll(): Promise<unknown>;
 }
@@ -367,6 +369,15 @@ export class LocalRepo implements Repo {
     const m = this.s.matches.find((x) => x.id === matchId);
     if (m) m.status = 'CLOSED';
     this.log(matchId, 'match', matchId, 'close', { physicalRemaining, systemRemaining: left.length });
+    this.save();
+  }
+  async reopenMatch(matchId: string) {
+    for (const t of this.s.tickets) if (t.match_id === matchId && t.status === 'RETURNED') t.status = t.held_for ? 'HELD' : 'AVAILABLE';
+    for (const r of this.s.requests) if (r.match_id === matchId && r.status === 'NO_SHOW') r.status = 'EXPECTED';
+    this.s.inventoryCounts = this.s.inventoryCounts.filter((c) => c.match_id !== matchId);
+    const m = this.s.matches.find((x) => x.id === matchId);
+    if (m) m.status = 'LIVE';
+    this.log(matchId, 'match', matchId, 'reopen', {});
     this.save();
   }
   async logRecommendation(log: Omit<RecommendationLog, 'id' | 'created_at'>) {
