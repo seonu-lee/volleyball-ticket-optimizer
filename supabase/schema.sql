@@ -236,11 +236,20 @@ grant execute on function close_match(uuid,int) to authenticated;
 alter table tickets add column if not exists held_for uuid references match_requests(id) on delete set null;
 
 -- ---------------------------------------------------------------
--- 일시정지 방지: GitHub Actions가 사흘마다 호출 (데이터는 반환하지 않음)
+-- 일시정지 방지: GitHub Actions가 매일 호출해 한 줄을 갱신 (데이터는 반환하지 않음)
 -- ---------------------------------------------------------------
+create table if not exists keepalive_log (id int primary key, pinged_at timestamptz not null, n bigint not null default 0);
+alter table keepalive_log enable row level security;
+revoke all on keepalive_log from anon, authenticated;
+
 create or replace function keepalive()
-returns int language sql security definer set search_path = public as $$
-  select (count(*) >= 0)::int from matches;
+returns int language plpgsql security definer set search_path = public as $$
+begin
+  insert into keepalive_log (id, pinged_at, n) values (1, now(), 1)
+  on conflict (id) do update set pinged_at = now(), n = keepalive_log.n + 1;
+  perform count(*) from matches;
+  return 1;
+end;
 $$;
 revoke execute on function keepalive() from public;
 grant execute on function keepalive() to anon, authenticated;

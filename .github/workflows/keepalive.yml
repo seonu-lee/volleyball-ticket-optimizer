@@ -1,9 +1,9 @@
-# Supabase Free 플랜 일시정지 방지: 사흘마다 DB를 한 번 읽는다
+# Supabase Free 플랜 일시정지 방지: 매일 DB에 한 줄을 기록한다 (DL-045)
 name: Keep Supabase awake
 
 on:
   schedule:
-    - cron: '17 3 */3 * *' # 사흘마다 03:17 UTC (한국 12:17)
+    - cron: '17 3 * * *' # 매일 03:17 UTC (한국 12:17)
   workflow_dispatch:
 
 jobs:
