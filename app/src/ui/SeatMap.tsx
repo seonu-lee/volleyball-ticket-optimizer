@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { Venue } from '../engine/venue';
 import type { Ticket } from '../data/types';
 
@@ -47,15 +47,20 @@ export function SeatMap({ venue, tickets, highlight, owners, onSeat, sections, p
         onPointerCancel: () => (drag.current = null),
       }
     : {};
+  const [cur, setCur] = useState<string | null>(null);
+  const label = (k: string) => { const [a, r, n] = k.split('-'); return `${a} ${r}열 ${n}번`; };
   const secs = venue.sections.filter((s) => !sections || sections.includes(s.id));
   return (
-    <div className={`map ${paint ? 'painting' : ''}`} {...handlers}>
+    <div className={`map ${paint ? 'painting' : ''}`} {...handlers}
+      onPointerMoveCapture={(e) => { const k = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-k]')?.dataset.k; if (k) setCur(k); }}
+      onPointerDownCapture={(e) => { const k = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-k]')?.dataset.k; if (k) setCur(k); }}>
+      {cur && <div className="maptip">{label(cur)}</div>}
       {secs.map((sec) => {
         const rows = venue.rows.filter((r) => r.section === sec.id);
         const max = Math.max(...rows.map((r) => r.seats));
         return (
           <div className="sec" key={sec.id}>
-            <h3>{sec.id}</h3>
+            <h3>{sec.id} <span className="small mute" style={{ fontWeight: 400 }}>← 큰 번호 / 오른쪽 끝이 1번 →</span></h3>
             {rows.map((r) => {
               const pad = max - r.seats;
               const cells = [];
@@ -73,7 +78,10 @@ export function SeatMap({ venue, tickets, highlight, owners, onSeat, sections, p
                     aria-label={`${sec.id} ${r.row}열 ${n}번`}
                     onClick={() => !paint && t && onSeat?.(t)}
                     disabled={paint ? !paint.canSelect(k, t) : !t || !onSeat}
-                  />,
+                  >
+                    {/* 위치를 알 수 있게 1번과 5의 배수 번호를 칸 안에 표시 (DL-046) */}
+                    {(n === 1 || n % 5 === 0) && <span className="num">{n}</span>}
+                  </button>,
                 );
               }
               return (
